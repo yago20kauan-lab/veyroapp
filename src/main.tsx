@@ -8,12 +8,17 @@ import '@fontsource/unbounded/latin-700.css'
 import '@fontsource/unbounded/latin-800.css'
 import './index.css'
 import App from './App'
+import { ErrorBoundary } from './ui/ErrorBoundary'
 import { seedGlobals } from './db/seed'
+
+(window as unknown as { __veyroBooted?: boolean }).__veyroBooted = true
 
 seedGlobals().catch((e) => console.error('seed', e?.name, e?.message, e?.failures?.[0]?.message))
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )

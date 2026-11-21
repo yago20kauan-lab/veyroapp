@@ -13,6 +13,13 @@
   </head>
   <body class="bg-bg">
     <div id="root"></div>
+    <script>
+      // se o app não iniciar em 10 s (arquivo antigo/ausente), limpa o cache de arquivos e recarrega
+      window.__veyroGuard = setTimeout(function () {
+        if (window.__veyroBooted) return
+        var s = document.createElement('script'); s.src = './recover.js?' + Date.now(); document.head.appendChild(s)
+      }, 10000)
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
