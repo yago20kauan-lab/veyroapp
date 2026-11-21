@@ -34,6 +34,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { useSession } from './store/session'
 import { clearLocalUserData, startAutoSync, syncNow } from './sync/engine'
+import { closeStaleSessions } from './lib/workout'
 import { db } from './db/schema'
 import { VeyroLoader } from './ui/brand'
 
@@ -172,6 +173,9 @@ export default function App() {
   useEffect(() => {
     if (user && !localMode) return startAutoSync()
   }, [user, localMode])
+  useEffect(() => {
+    if (user) void closeStaleSessions().catch(() => {})
+  }, [user])
 
   if (!ready) {
     return (

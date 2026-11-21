@@ -6,17 +6,22 @@ import type { PastSession } from '../domain/progression'
 import { totalVolume } from '../domain/volume'
 import type { TodayPlan } from './plan'
 
-/** Sessão ativa (há no máximo uma). Sessões abertas há mais de 6 h viram "abandonadas". */
+const STALE_MS = 6 * 3600_000
+
+/** Sessão ativa (há no máximo uma). Só leitura: é usada dentro de liveQuery, que não pode gravar. */
 export async function activeSession(): Promise<Session | undefined> {
-  const list = mine(await db.sessions.where('status').equals('active').toArray())
-  for (const s of list) {
-    if (Date.now() - Date.parse(s.startedAt) > 6 * 3600_000) {
-      await save('sessions', { ...s, status: 'abandoned', endedAt: nowIso() })
-    } else return s
-  }
+  const list = mine(await db.sessions.where('status').equals('active').toArray()) as Session[]
+  return list.find((s) => Date.now() - Date.parse(s.startedAt) <= STALE_MS)
+}
+
+/** Sessões abertas há mais de 6 h viram "abandonadas" (fora de liveQuery). */
+export async function closeStaleSessions() {
+  const list = mine(await db.sessions.where('status').equals('active').toArray()) as Session[]
+  for (const s of list) if (Date.now() - Date.parse(s.startedAt) > STALE_MS) await save('sessions', { ...s, status: 'abandoned', endedAt: nowIso() })
 }
 
 export async function startSession(routine: Routine, plan: TodayPlan): Promise<Session> {
+  await closeStaleSessions()
   const existing = await activeSession()
   if (existing) return existing
   const ph = plan.phase
