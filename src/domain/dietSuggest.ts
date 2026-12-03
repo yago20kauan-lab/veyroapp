@@ -5,13 +5,21 @@
 import type { Food, Macros, PlanMeal } from '../db/schema'
 import { ACTIVITY, type Activity, type Goal, type Sex } from './diet'
 import { kcalFromMacros, macrosFor } from './nutrition'
+import { DIET_UNITS, ML_TO_G } from '../db/dietFoodMap'
 
 export type DietStyle = 'tradicional' | 'proteica' | 'pratica'
-export type TemplateItem = { alimento: string; g?: number; ml?: number }
+export type TemplateItem = { alimento: string; g?: number; ml?: number; medida?: string }
 export type TemplateMeal = { nome: string; itens: TemplateItem[] }
 export type DietTemplate = { estilo: DietStyle; kcal: number; p: number; c: number; g: number; refeicoes: TemplateMeal[] }
 export type DietBand = { id: string; min: number; max: number; dietas: DietTemplate[] }
-export type DietTemplatesData = { versao: number; faixas: DietBand[] }
+export type DietGroup = { nome: string; min: number; max: number; descricao: string }
+export type DietTemplatesData = {
+  versao: number
+  faixas: DietBand[]
+  grupos?: DietGroup[]
+  notas?: string[]
+  estilos?: { estilo: DietStyle; nome: string; ideia: string; bomPara: string }[]
+}
 
 export const STYLE_LABEL: Record<DietStyle, string> = {
   tradicional: 'Tradicional brasileira',
@@ -20,8 +28,13 @@ export const STYLE_LABEL: Record<DietStyle, string> = {
 }
 export const STYLE_IDEA: Record<DietStyle, string> = {
   tradicional: 'Arroz, feijão, carne, pão e fruta',
-  proteica: 'Ovos, carnes, peixe, gordura boa e pouco amido',
-  pratica: 'Whey, wrap, tapioca e lanches rápidos',
+  proteica: 'Ovos, carnes, peixe, gordura boa, pouco amido',
+  pratica: 'Tapioca, macarrão, wrap, atum, whey',
+}
+export const STYLE_FOR: Record<DietStyle, string> = {
+  tradicional: 'Quem quer comer "comida normal"',
+  proteica: 'Definição, saciedade, controle de fome',
+  pratica: 'Rotina corrida, pouca cozinha',
 }
 
 /** Faixas abaixo disso só com escolha manual e aviso. */
@@ -31,15 +44,14 @@ export const WARN_LOW = 'Dietas abaixo de 1.200 kcal devem ser feitas só com ac
 export const WARN_MINOR = 'Para menores de 18 anos não sugerimos déficit calórico. Procure um nutricionista ou médico para acompanhar.'
 export const WARN_SENIOR = 'Com 60 anos ou mais, o déficit fica limitado a 15%.'
 export const WARN_AGGRESSIVE = 'Déficit de 25% é agressivo: pode aumentar a fome e a perda de massa muscular. Use por pouco tempo.'
-export const DISCLAIMER = 'Sugestão automática baseada em fórmulas. Não substitui um nutricionista. Valores aproximados (tabela TACO), podendo variar ±5%.'
+export const DISCLAIMER = 'Sugestão automática baseada em fórmulas. Não substitui um nutricionista. Valores aproximados (tabela TACO e USDA), podendo variar ±5%.'
 
 export function bandLevel(min: number) {
   if (min < LOCK_BELOW) return 'Restrita'
   if (min < 1750) return 'Baixa'
-  if (min < 2500) return 'Moderada'
-  if (min < 3250) return 'Alta'
-  if (min < 4000) return 'Muito alta'
-  if (min < 5000) return 'Atleta'
+  if (min < 2750) return 'Moderada'
+  if (min < 3500) return 'Alta'
+  if (min < 5000) return 'Muito alta e atleta'
   return 'Alto volume'
 }
 
@@ -124,15 +136,38 @@ export type FitItem = { foodId: string; grams: number; label: string }
 export type FitMeal = { name: string; items: FitItem[] }
 export type FitResult = { meals: FitMeal[]; totals: Macros; kcalTarget: number; proteinAdjusted?: 'down' | 'up' }
 
-const STEP5 = /azeite|pasta de amendoim|whey|mel|aveia|castanha/i
-const isEgg = (label: string) => /^ovo/i.test(label)
-const stepFor = (label: string) => (isEgg(label) ? 50 : STEP5.test(label) ? 5 : 10)
-const roundTo = (g: number, step: number) => Math.max(step, Math.round(g / step) * step)
+/**
+ * Passo do ajuste em gramas: medidas caseiras andam de meia em meia unidade (ou de 1 em 1 colher, ovo, fatia de pão);
+ * arroz e massa de 25 em 25 g, cuscuz e batata de 20 em 20 g, abacate de 50 em 50 g, o resto de 10 em 10 g.
+ */
+export function stepFor(label: string) {
+  const u = DIET_UNITS[label] ?? (/^ovo/i.test(label) ? DIET_UNITS['Ovo cozido'] : undefined)
+  if (u) return (u.ml ? u.g * ML_TO_G : u.g) * (u.step ?? 0.5)
+  if (/arroz|macarr/i.test(label)) return 25
+  if (/cuscuz|batata/i.test(label)) return 20
+  if (/abacate/i.test(label)) return 50
+  return 10
+}
+const roundTo = (g: number, step: number) => Math.max(step, Math.round(Math.round(g / step) * step * 10) / 10)
 
-const isFixed = (f?: F) => f?.swapGroup === 'veg'
+const isFruit = (f?: F) => f?.swapGroup === 'fruit' && !/abacate/i.test(f.name)
+/** salada, legumes e frutas (inclusive suco) ficam na porção real: o que cresce é amido, pão, aveia e gordura boa */
+const isFixed = (f?: F) => f?.swapGroup === 'veg' || isFruit(f)
 const isProtein = (f?: F) => f?.swapGroup === 'protein'
-/** fontes de carboidrato para compensar calorias: amidos, pães, aveia, mel e banana (outras frutas não) */
-const isCarb = (f?: F) => f?.swapGroup === 'carb' || f?.swapGroup === 'bread' || (f?.swapGroup === 'fruit' && /banana/i.test(f.name))
+const isMeat = (f?: F) => isProtein(f) && !/whey|ovo/i.test(f!.name)
+/** fontes de carboidrato para compensar calorias: arroz, feijão, massa, batata, cuscuz, pães, tapioca, aveia, granola e mel */
+const isCarb = (f?: F) => f?.swapGroup === 'carb' || f?.swapGroup === 'bread'
+const isFat = (f?: F) => f?.swapGroup === 'fat' || /abacate/i.test(f?.name ?? '')
+const MAIN_MEALS = /^(almoço|jantar)$/i
+
+/** Faixa de proteína por estilo: 1,6–2,2 g/kg (até 2,4 acima de 5.000 kcal); no proteico 2,0–2,5 g/kg. */
+export function proteinRange(style: DietStyle | undefined, target: number, weightKg: number) {
+  const hi = style === 'proteica' ? 2.5 : target > 5000 ? 2.4 : 2.2
+  const lo = style === 'proteica' ? 2.0 : 1.6
+  // em faixas muito baixas para o peso, o mínimo nunca passa de 40% das calorias
+  const pMin = Math.min(lo * weightKg, (0.4 * target) / 4)
+  return { pMin, pMax: Math.max(pMin, hi * weightKg) }
+}
 
 function totalsOf(meals: FitMeal[], foods: Map<string, F>): Macros {
   const t = { kcal: 0, p: 0, c: 0, f: 0 }
@@ -162,7 +197,8 @@ function kcalWhere(meals: FitMeal[], foods: Map<string, F>, pick: (f?: F) => boo
   return s
 }
 
-const roundMeals = (meals: FitMeal[]): FitMeal[] => meals.map((m) => ({ ...m, items: m.items.map((it) => ({ ...it, grams: roundTo(it.grams, stepFor(it.label)) })) }))
+const roundMeals = (meals: FitMeal[], foods: Map<string, F>): FitMeal[] =>
+  meals.map((m) => ({ ...m, items: m.items.map((it) => (isFixed(foods.get(it.foodId)) ? it : { ...it, grams: roundTo(it.grams, stepFor(it.label)) })) }))
 
 /** Converte a dieta do JSON em itens do app (ml → g). */
 export function templateToItems(t: DietTemplate, map: Record<string, string>, mlToG = 1.03): FitMeal[] {
@@ -177,30 +213,32 @@ export function templateToItems(t: DietTemplate, map: Record<string, string>, ml
 }
 
 /**
- * Escala as porções para a meta exata (salada e legumes não escalam), aplica os limites de proteína
- * (≤ 2,2 g/kg; ≥ 1,6 g/kg em definição) compensando com carboidrato, e arredonda.
+ * Escala as porções para a meta exata (salada, legumes e frutas não escalam), aplica a faixa de proteína do estilo
+ * compensando com carboidrato (e depois gordura), mantém ≥ 100 g de carne/peixe no almoço e no jantar e arredonda
+ * em medidas caseiras.
  */
-export function fitTemplate(base: FitMeal[], foodsIn: Map<string, F>, target: number, weightKg: number, goal: Goal): FitResult {
+export function fitTemplate(base: FitMeal[], foodsIn: Map<string, F>, target: number, weightKg: number, _goal: Goal, style?: DietStyle): FitResult {
   // as metas viram os totais em macros, então as calorias aqui são sempre 4/4/9 (batem com os macros)
   const foods = new Map<string, F>([...foodsIn].map(([id, f]) => [id, { ...f, per100g: { ...f.per100g, kcal: f.per100g.p * 4 + f.per100g.c * 4 + f.per100g.f * 9 } }]))
   let meals = base.map((m) => ({ ...m, items: m.items.map((it) => ({ ...it })) }))
+  // piso de carne/peixe no almoço e no jantar (quando o cardápio já traz ≥ 100 g)
+  const floor = base.map((m) => m.items.map((it) => (MAIN_MEALS.test(m.name) && isMeat(foodsIn.get(it.foodId)) && it.grams >= 100 ? 100 : 0)))
+  const clamp = (ms: FitMeal[]) => ms.map((m, mi) => ({ ...m, items: m.items.map((it, ii) => (it.grams < floor[mi][ii] ? { ...it, grams: floor[mi][ii] } : it)) }))
   const fixed = kcalWhere(meals, foods, isFixed)
   const scal = kcalWhere(meals, foods, (f) => !isFixed(f))
-  if (scal > 0) meals = scaleWhere(meals, foods, (f) => !isFixed(f), Math.max(0.2, (target - fixed) / scal))
+  if (scal > 0) meals = clamp(scaleWhere(meals, foods, (f) => !isFixed(f), Math.max(0.2, (target - fixed) / scal)))
 
   let proteinAdjusted: FitResult['proteinAdjusted']
-  const pMax = 2.2 * weightKg
-  const pMin = goal === 'cut' ? 1.6 * weightKg : 0
+  const { pMin, pMax } = proteinRange(style, target, weightKg)
   const isPSource = (f?: F) => isProtein(f) || f?.swapGroup === 'dairy'
-  const isFat = (f?: F) => f?.swapGroup === 'fat'
   for (let pass = 0; pass < 8; pass++) {
-    // 1) proteína dentro de 1,6–2,2 g/kg (o limite mínimo só em definição)
+    // 1) proteína dentro da faixa do estilo
     const t = totalsOf(meals, foods)
     if (t.p > pMax + 0.5 || t.p < pMin - 0.5) {
       const goalP = t.p > pMax ? pMax : pMin
       const pSrc = kcalWhere(meals, foods, isPSource, 'p')
       if (pSrc > 0) {
-        meals = scaleWhere(meals, foods, isPSource, Math.max(0.1, Math.min(3, (pSrc - (t.p - goalP)) / pSrc)))
+        meals = clamp(scaleWhere(meals, foods, isPSource, Math.max(0.1, Math.min(3, (pSrc - (t.p - goalP)) / pSrc))))
         proteinAdjusted = t.p > pMax ? 'down' : 'up'
       }
     }
@@ -216,7 +254,7 @@ export function fitTemplate(base: FitMeal[], foodsIn: Map<string, F>, target: nu
     const fatK = kcalWhere(meals, foods, isFat)
     if (Math.abs(gap) > target * 0.01 && fatK > 0) meals = scaleWhere(meals, foods, isFat, Math.max(0.3, Math.min(3, (fatK + gap) / fatK)))
   }
-  meals = roundMeals(meals)
+  meals = clamp(roundMeals(meals, foods))
   // o arredondamento (ovo de 50 em 50 g etc.) desloca um pouco: corrige passo a passo (calorias e limites de proteína)
   const score = (kcal: number, p: number) => Math.abs(target - kcal) + 8 * Math.max(0, p - pMax) + 8 * Math.max(0, pMin - p)
   for (let n = 0; n < 200; n++) {
@@ -229,7 +267,7 @@ export function fitTemplate(base: FitMeal[], foodsIn: Map<string, F>, target: nu
       if (!f || isFixed(f)) return
       const step = stepFor(it.label)
       for (const d of [step, -step]) {
-        if (it.grams + d < step) continue
+        if (it.grams + d < Math.max(step, floor[mi][ii]) - 0.01) continue
         const x = macrosFor(f, d)
         const sc = score(t.kcal + x.kcal, t.p + x.p) + (isProtein(f) ? 2 : 0)
         if (!best || sc < best.sc) best = { mi, ii, d, sc }
@@ -237,7 +275,7 @@ export function fitTemplate(base: FitMeal[], foodsIn: Map<string, F>, target: nu
     }))
     const bb = best as { mi: number; ii: number; d: number; sc: number } | null
     if (!bb || bb.sc >= cur) break
-    meals[bb.mi].items[bb.ii] = { ...meals[bb.mi].items[bb.ii], grams: meals[bb.mi].items[bb.ii].grams + bb.d }
+    meals[bb.mi].items[bb.ii] = { ...meals[bb.mi].items[bb.ii], grams: Math.round((meals[bb.mi].items[bb.ii].grams + bb.d) * 10) / 10 }
   }
   const tt = totalsOf(meals, foods)
   const totals = { p: Math.round(tt.p), c: Math.round(tt.c), f: Math.round(tt.f), kcal: 0 }
@@ -245,7 +283,10 @@ export function fitTemplate(base: FitMeal[], foodsIn: Map<string, F>, target: nu
   return { meals, totals, kcalTarget: target, proteinAdjusted }
 }
 
-const MEAL_TIME: Record<string, string> = { 'Café da manhã': '07:30', Almoço: '12:30', Lanche: '16:00', 'Pré-treino': '18:30', Jantar: '20:30', Ceia: '22:30' }
+const MEAL_TIME: Record<string, string> = {
+  'Café da manhã': '07:30', 'Lanche da manhã': '10:00', Almoço: '12:30', Lanche: '16:00', 'Lanche da tarde': '16:00',
+  'Pré-treino': '18:30', Jantar: '20:30', Ceia: '22:30',
+}
 
 export function toPlanMeals(meals: FitMeal[]): PlanMeal[] {
   return meals.map((m) => ({ name: m.name, time: MEAL_TIME[m.name] ?? '', items: m.items.map((it) => ({ foodId: it.foodId, grams: it.grams })) }))

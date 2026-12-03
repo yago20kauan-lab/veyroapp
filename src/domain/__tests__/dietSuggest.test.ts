@@ -4,7 +4,8 @@ import taco from '../../db/taco.json'
 import { seedFoods } from '../../db/seed-nutrition'
 import { DIET_FOOD_MAP } from '../../db/dietFoodMap'
 import type { Food } from '../../db/schema'
-import { defaultStyle, findBand, fitTemplate, recommendedBand, suggestTarget, templateMacros, templateToItems, type DietTemplatesData } from '../dietSuggest'
+import { defaultStyle, findBand, fitTemplate, proteinRange, recommendedBand, stepFor, suggestTarget, templateMacros, templateToItems, type DietTemplatesData } from '../dietSuggest'
+import { householdMeasure } from '../../db/dietFoodMap'
 
 const D = data as DietTemplatesData
 const foods = new Map<string, Pick<Food, 'id' | 'name' | 'per100g' | 'swapGroup'>>([...(taco as unknown as Food[]), ...seedFoods].map((f) => [f.id, f]))
@@ -21,11 +22,27 @@ describe('dietas prontas: dados', () => {
       expect(foods.get(id)?.per100g.kcal, `${it.alimento} → ${id}`).toBeGreaterThan(0)
     }
   })
-  it('as 51 dietas recalculadas ficam a até 8% do kcal do JSON', () => {
+  it('as 51 dietas recalculadas ficam a até 5% do kcal do documento', () => {
     for (const b of D.faixas) for (const d of b.dietas) {
       const m = templateMacros(d, foods, DIET_FOOD_MAP)
-      expect(Math.abs(m.kcal - d.kcal) / d.kcal, `${b.id}:${d.estilo} ${Math.round(m.kcal)} × ${d.kcal}`).toBeLessThan(0.08)
+      expect(Math.abs(m.kcal - d.kcal) / d.kcal, `${b.id}:${d.estilo} ${Math.round(m.kcal)} × ${d.kcal}`).toBeLessThan(0.05)
     }
+  })
+  it('6 grupos, 3 estilos e notas do documento; refeições extras nas faixas altas', () => {
+    expect(D.grupos?.map((g) => g.nome)).toEqual(['Restrita', 'Baixa', 'Moderada', 'Alta', 'Muito alta e atleta', 'Alto volume'])
+    expect(D.estilos).toHaveLength(3)
+    expect(D.notas?.length).toBeGreaterThanOrEqual(5)
+    const top = D.faixas.at(-1)!.dietas[0].refeicoes.map((m) => m.nome)
+    expect(top).toEqual(expect.arrayContaining(['Lanche da manhã', 'Pré-treino', 'Ceia']))
+    expect(D.faixas[0].dietas[0].refeicoes.map((m) => m.nome)).not.toContain('Ceia')
+  })
+  it('medidas caseiras', () => {
+    expect(householdMeasure('Pão de forma integral', 50)).toBe('2 fatias (50 g)')
+    expect(householdMeasure('Leite desnatado', 206)).toBe('1 copo (200 ml)')
+    expect(householdMeasure('Feijão carioca cozido', 150)).toBe('1½ conchas (150 g)')
+    expect(householdMeasure('Mamão papaia', 140)).toBe('½ un (140 g)')
+    expect(householdMeasure('Ovo cozido', 150)).toBe('3 un (150 g)')
+    expect(householdMeasure('Arroz branco cozido', 175)).toBe('175 g')
   })
 })
 
@@ -109,7 +126,7 @@ describe('faixa e ajuste fino', () => {
     expect(defaultStyle('maintain')).toBe('tradicional')
     expect(defaultStyle('bulk')).toBe('tradicional')
   })
-  it('todas as dietas ajustadas ficam a ±3% da meta, com proteína entre 1,6 e 2,2 g/kg', () => {
+  it('todas as dietas ajustadas: ±3% da meta, proteína na faixa do estilo, frutas fixas, carne ≥ 100 g e medidas caseiras', () => {
     const cases: [number, number, 'cut' | 'maintain' | 'bulk'][] = []
     for (const b of D.faixas) {
       if (b.max <= 1250) continue
@@ -121,24 +138,37 @@ describe('faixa e ajuste fino', () => {
     for (const [target, w, goal] of cases) {
       const b = findBand(D.faixas, target)
       for (const d of b.dietas) {
-        const r = fitTemplate(templateToItems(d, DIET_FOOD_MAP), foods, target, w, goal)
+        const base = templateToItems(d, DIET_FOOD_MAP)
+        const r = fitTemplate(base, foods, target, w, goal, d.estilo)
+        const { pMax } = proteinRange(d.estilo, target, w)
         const tag = `${b.id}:${d.estilo} meta ${target} → ${r.totals.kcal} (${w} kg, ${goal}, P ${r.totals.p})`
         expect(Math.abs(r.totals.kcal - target) / target, tag).toBeLessThanOrEqual(0.03)
-        expect(r.totals.p, tag).toBeLessThanOrEqual(Math.ceil(2.2 * w) + 3)
-        if (goal === 'cut' && r.proteinAdjusted !== undefined) expect(r.totals.p, tag).toBeGreaterThanOrEqual(Math.floor(1.6 * w) - 3)
-        for (const m of r.meals) for (const it of m.items) {
-          if (/^ovo/i.test(it.label)) expect(it.grams % 50).toBe(0)
-          else if (/azeite|whey|aveia|mel|castanha|pasta de amendoim/i.test(it.label)) expect(it.grams % 5).toBe(0)
-          else expect(it.grams % 10).toBe(0)
-        }
+        // acima do teto só quando todas as fontes de proteína já estão no mínimo (piso de 100 g de carne, 1 ovo…)
+        if (r.totals.p > Math.ceil(pMax) + 3)
+          for (const [mi, m] of r.meals.entries()) for (const [ii, it] of m.items.entries()) {
+            const f = foods.get(it.foodId)!
+            if (f.swapGroup !== 'protein' && f.swapGroup !== 'dairy') continue
+            const min = /^(Almoço|Jantar)$/.test(m.name) && !/whey|ovo/i.test(f.name) && base[mi].items[ii].grams >= 100 ? Math.ceil(100 / stepFor(it.label)) * stepFor(it.label) : stepFor(it.label)
+            expect(it.grams, `${tag} ${it.label}`).toBeLessThanOrEqual(min + 0.01)
+          }
+        r.meals.forEach((m, mi) => m.items.forEach((it, ii) => {
+          const f = foods.get(it.foodId)!
+          const orig = base[mi].items[ii].grams
+          if (f.swapGroup === 'veg' || (f.swapGroup === 'fruit' && !/abacate/i.test(f.name))) expect(it.grams, `${tag} ${it.label}`).toBe(orig)
+          else {
+            const step = stepFor(it.label)
+            expect(Math.abs(it.grams / step - Math.round(it.grams / step)), `${tag} ${it.label} ${it.grams}`).toBeLessThan(0.01)
+          }
+          if (/^(Almoço|Jantar)$/.test(m.name) && f.swapGroup === 'protein' && !/whey|ovo/i.test(f.name) && orig >= 100) expect(it.grams, `${tag} ${m.name} ${it.label}`).toBeGreaterThanOrEqual(100)
+        }))
       }
     }
   })
   it('limite de proteína em alta caloria proteica', () => {
     const b = findBand(D.faixas, 5200)
     const d = b.dietas.find((x) => x.estilo === 'proteica')!
-    const r = fitTemplate(templateToItems(d, DIET_FOOD_MAP), foods, 5200, 80, 'bulk')
-    expect(r.totals.p).toBeLessThanOrEqual(176 + 3)
+    const r = fitTemplate(templateToItems(d, DIET_FOOD_MAP), foods, 5200, 85, 'bulk', 'proteica')
+    expect(r.totals.p).toBeLessThanOrEqual(213 + 3)
     expect(r.proteinAdjusted).toBe('down')
   })
 })

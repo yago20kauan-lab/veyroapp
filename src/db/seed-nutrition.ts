@@ -41,6 +41,8 @@ const rows: F[] = [
   ['leite-desnatado', 'Leite desnatado', 34, 3.3, 4.8, 0.2, 'na', 'dairy', 'laticinios'],
   ['requeijao-light', 'Requeijão light', 180, 10.0, 4.0, 14.0, 'na', 'dairy', 'laticinios'],
   ['wrap-integral', 'Wrap / rap10 integral', 290, 8.0, 50.0, 6.0, 'na', 'bread', 'padaria'],
+  ['granola', 'Granola tradicional', 489, 13.7, 53.9, 24.3, 'na', 'bread', 'mercearia'],
+  ['leite-integral', 'Leite integral', 61, 3.2, 4.8, 3.3, 'na', 'dairy', 'laticinios'],
 ]
 
 export const seedFoods: Food[] = rows.map(([id, name, kcal, p, c, f, state, swapGroup, section, yieldFactor]) => ({

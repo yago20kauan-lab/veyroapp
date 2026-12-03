@@ -69,7 +69,7 @@ export async function userDietContext(): Promise<UserDietCtx> {
 }
 
 export type StyleFit = { style: DietStyle; fit: FitResult; templateKcal: number }
-export type Suggestion = { target: TargetResult; band: DietBand; recommended: DietBand; manual: boolean; fitKcal: number; styles: StyleFit[]; defaultStyle: DietStyle }
+export type Suggestion = { weightKg: number; target: TargetResult; band: DietBand; recommended: DietBand; manual: boolean; fitKcal: number; styles: StyleFit[]; defaultStyle: DietStyle }
 
 /** Monta a sugestão: meta, faixa (recomendada ou escolhida) e os 3 estilos já ajustados. */
 export async function buildSuggestion(
@@ -87,9 +87,9 @@ export async function buildSuggestion(
   const styles = chosen.dietas.map((d) => ({
     style: d.estilo,
     templateKcal: d.kcal,
-    fit: fitTemplate(templateToItems(d, DIET_FOOD_MAP, ML_TO_G), foods, fitKcal, ctx.weightKg, ctx.goal),
+    fit: fitTemplate(templateToItems(d, DIET_FOOD_MAP, ML_TO_G), foods, fitKcal, ctx.weightKg, ctx.goal, d.estilo),
   }))
-  return { target, band: chosen, recommended, manual, fitKcal, styles, defaultStyle: defaultStyle(ctx.goal) }
+  return { weightKg: ctx.weightKg, target, band: chosen, recommended, manual, fitKcal, styles, defaultStyle: defaultStyle(ctx.goal) }
 }
 
 /** Aplica como nova versão do plano alimentar e das metas (o histórico continua). */

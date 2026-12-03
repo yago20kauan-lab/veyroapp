@@ -6,13 +6,17 @@ import { BottomSheet, useToast } from '../../ui/overlays'
 import { useSession } from '../../store/session'
 import { applySuggestion, buildSuggestion, userDietContext, type Suggestion } from '../../lib/dietTemplates'
 import { foodsMap } from '../../lib/diet'
-import { DISCLAIMER, STYLE_IDEA, STYLE_LABEL, WARN_LOW, LOCK_BELOW, type DietStyle, type FitMeal } from '../../domain/dietSuggest'
+import { DISCLAIMER, STYLE_FOR, STYLE_IDEA, STYLE_LABEL, WARN_LOW, LOCK_BELOW, type DietStyle, type FitMeal } from '../../domain/dietSuggest'
 import type { Goal } from '../../domain/diet'
 
 const fmt = (n: number) => Math.round(n).toLocaleString('pt-BR')
-const fmtG = (label: string, g: number) => (/leite/i.test(label) ? `${Math.round(g / 1.03 / 10) * 10} ml` : /^ovo/i.test(label) ? `${g} g (${Math.round(g / 50)} un.)` : `${g} g`)
+import { householdMeasure } from '../../db/dietFoodMap'
+
+const fmtG = (label: string, g: number) => householdMeasure(label, Math.round(g))
+const gkg = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
 
 export function StyleCards({ s, style, onStyle }: { s: Suggestion; style: DietStyle; onStyle: (st: DietStyle) => void }) {
+  const weightKg = s.weightKg
   return (
     <div className="flex flex-col gap-2">
       {s.styles.map((x) => (
@@ -22,6 +26,7 @@ export function StyleCards({ s, style, onStyle }: { s: Suggestion; style: DietSt
             <span className="num shrink-0 font-display text-lg font-bold text-lime">{fmt(x.fit.totals.kcal)}<span className="ml-1 text-xs text-muted">kcal</span></span>
           </div>
           <div className="mt-0.5 text-xs text-muted">{STYLE_IDEA[x.style]}</div>
+          <div className="mt-0.5 text-[11px] text-muted/80">Bom para: {STYLE_FOR[x.style]}</div>
           <div className="num mt-2 text-xs">
             P <b className="text-prot">{x.fit.totals.p} g</b> · C <b className="text-carb">{x.fit.totals.c} g</b> · G <b className="text-fat">{x.fit.totals.f} g</b>
           </div>
@@ -29,8 +34,12 @@ export function StyleCards({ s, style, onStyle }: { s: Suggestion; style: DietSt
             {x.fit.meals.map((m) => `${m.name}: ${m.items.slice(0, 2).map((i) => i.label.split(' (')[0].toLowerCase()).join(', ')}`).join(' · ')}
           </div>
           {s.defaultStyle === x.style && <div className="label mt-2 text-lime">Sugerido para o seu objetivo</div>}
-          {x.fit.proteinAdjusted === 'down' && <div className="mt-1 text-[11px] text-gold">Proteína limitada a 2,2 g/kg do seu peso, compensada com carboidrato.</div>}
-          {x.fit.proteinAdjusted === 'up' && <div className="mt-1 text-[11px] text-gold">Proteína aumentada para 1,6 g/kg do seu peso.</div>}
+          {x.fit.proteinAdjusted && weightKg ? (
+            <div className="mt-1 text-[11px] text-gold">
+              Proteína {x.fit.proteinAdjusted === 'down' ? 'reduzida' : 'aumentada'} para {gkg(x.fit.totals.p / weightKg)} g/kg do seu peso
+              {x.fit.proteinAdjusted === 'down' ? ', compensada com carboidrato.' : '.'}
+            </div>
+          ) : null}
         </button>
       ))}
     </div>

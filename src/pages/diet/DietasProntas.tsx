@@ -8,7 +8,6 @@ import { loadTemplates, userDietContext } from '../../lib/dietTemplates'
 import { bandLevel, LOCK_BELOW, recommendedBand, STYLE_LABEL, suggestTarget, WARN_LOW, type DietBand } from '../../domain/dietSuggest'
 
 const fmt = (n: number) => n.toLocaleString('pt-BR')
-const LEVELS = ['Restrita', 'Baixa', 'Moderada', 'Alta', 'Muito alta', 'Atleta', 'Alto volume']
 
 export default function DietasProntas() {
   const nav = useNavigate()
@@ -34,12 +33,14 @@ export default function DietasProntas() {
         <span className="w-10" />
       </div>
       <p className="mb-4 text-sm text-muted">17 faixas de calorias, cada uma com 3 estilos: {Object.values(STYLE_LABEL).join(', ').toLowerCase()}.{rec ? ` Sua meta hoje: ${fmt(rec.kcal)} kcal/dia.` : ''}</p>
-      {LEVELS.map((lvl) => {
+      {(data.grupos ?? []).map((grp) => {
+        const lvl = grp.nome
         const bands = data.faixas.filter((b) => bandLevel(b.min) === lvl)
         if (!bands.length) return null
         return (
           <div key={lvl} className="mb-4">
-            <Label className="mb-2">{lvl}</Label>
+            <Label className="mb-1">{lvl} · {fmt(grp.min)}–{fmt(grp.max)} kcal</Label>
+            <p className="mb-2 text-xs leading-snug text-muted">{grp.descricao}</p>
             <div className="flex flex-col gap-2">
               {bands.map((b) => {
                 const isRec = b.id === rec?.id
@@ -61,6 +62,14 @@ export default function DietasProntas() {
           </div>
         )
       })}
+      {!!data.notas?.length && (
+        <details className="mb-4 rounded-card border border-border bg-surface p-4">
+          <summary className="cursor-pointer font-semibold">Como as dietas foram montadas</summary>
+          <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs leading-snug text-muted">
+            {data.notas.map((n, i) => <li key={i}>{n}</li>)}
+          </ul>
+        </details>
+      )}
       <BottomSheet open={!!warn} onClose={() => setWarn(null)} title="Atenção" footer={
         <div className="flex gap-2">
           <PrimaryButton variant="ghost" onClick={() => setWarn(null)}>Voltar</PrimaryButton>
