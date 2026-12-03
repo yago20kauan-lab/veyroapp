@@ -8,6 +8,7 @@ import { BottomSheet, useToast } from '../../ui/overlays'
 import { foodsMap, logFood, diarySettings, type FoodLike } from '../../lib/diet'
 import { macrosFor } from '../../domain/nutrition'
 import { GramsPicker, norm, searchFoods } from './FoodSheets'
+import { BarcodeScanner } from '../../ui/BarcodeScanner'
 import { useSession } from '../../store/session'
 
 type Tab = 'meus' | 'receitas' | 'biblioteca'
@@ -60,6 +61,7 @@ export default function AdicionarAlimento() {
   const [showRecent, setShowRecent] = useState(true)
   const [open, setOpen] = useState<{ f: FoodLike; g: number } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [scan, setScan] = useState(false)
 
   const all = useMemo(() => [...(foods?.values() ?? [])], [foods])
   const defaultG = (id: string) => sel.get(id) ?? recent?.find(([k]) => k === id)?.[1].g ?? 100
@@ -101,12 +103,15 @@ export default function AdicionarAlimento() {
           <div className="text-center"><div className="font-display text-base font-bold">Adicionar</div><div className="text-[11px] text-muted">{mealName}</div></div>
           <button className="h-11 w-11 text-2xl text-lime" onClick={() => nav('/dieta/alimentos')} aria-label="Criar alimento">+</button>
         </div>
-        <div className="px-4 pb-2 pt-1">
-          <div className="flex h-11 items-center gap-2 rounded-btn border border-border bg-surface2 px-3 focus-within:border-lime">
+        <div className="flex gap-2 px-4 pb-2 pt-1">
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-btn border border-border bg-surface2 px-3 focus-within:border-lime">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9AA3AE" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Procurar" className="h-full flex-1 bg-transparent text-base outline-none" />
             {q && <button className="text-muted" onClick={() => setQ('')}>×</button>}
           </div>
+          <button onClick={() => setScan(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-btn border border-border bg-surface2 text-lime" aria-label="Ler código de barras">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2" /><path d="M8 8v8M11 8v8M14 8v8M17 8v8" /></svg>
+          </button>
         </div>
         <div className="grid grid-cols-3 border-b border-border">
           {([['meus', 'Meus alimentos'], ['receitas', 'Minhas receitas'], ['biblioteca', 'Biblioteca']] as [Tab, string][]).map(([k, l]) => (
@@ -166,6 +171,7 @@ export default function AdicionarAlimento() {
       )}>
         {open && <GramsPicker food={open.f} grams={open.g} onChange={(g) => setOpen({ ...open, g })} />}
       </BottomSheet>
+      <BarcodeScanner open={scan} onClose={() => setScan(false)} onFound={(f) => { toast(`${f.name} encontrado`); setOpen({ f: f as FoodLike, g: 100 }) }} />
     </div>
   )
 }

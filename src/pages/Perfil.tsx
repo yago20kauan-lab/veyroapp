@@ -136,6 +136,13 @@ export default function Perfil() {
         {sync.state === 'error' && sync.error && <div className="mt-2 text-xs text-danger/80">{sync.error}</div>}
       </Card>
 
+      <Link to="/lembretes" className="mb-4 block">
+        <Card className="flex items-center justify-between gap-3">
+          <span><span className="block font-semibold">🔔 Lembretes e notificações</span><span className="text-xs text-muted">Refeições, água, treino e fim do descanso</span></span>
+          <span className="text-muted">›</span>
+        </Card>
+      </Link>
+
       <Ajustes />
 
       <SectionTitle kicker="Seus dados" title="Privacidade" />

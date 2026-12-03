@@ -106,6 +106,23 @@ export function FoodSearchSheet({ open, onClose, foods, onPick, title = 'Adicion
   )
 }
 
+/** Famílias de troca das dietas prontas (arroz ↔ macarrão ↔ batata-doce ↔ mandioca etc.). */
+const SWAP_FAMILIES: string[][] = [
+  ['taco-3', 'macarrao-cozido', 'taco-88', 'taco-129', 'taco-533', 'taco-91'],
+  ['taco-410', 'frango-peito-grelhado', 'taco-377', 'patinho-grelhado', 'tilapia-grelhada', 'atum-agua', 'taco-408'],
+  ['taco-226', 'taco-164', 'taco-236', 'taco-214', 'taco-231', 'taco-222', 'taco-182'],
+  ['taco-53', 'taco-52', 'wrap-integral', 'tapioca-goma', 'taco-7'],
+  ['taco-461', 'requeijao-light', 'taco-449', 'leite-desnatado'],
+  ['taco-260', 'pasta-amendoim', 'taco-588', 'taco-163'],
+]
+
+const SHORT: Record<string, string> = {
+  'taco-3': 'Arroz', 'taco-88': 'Batata-doce', 'taco-129': 'Mandioca', 'taco-533': 'Cuscuz', 'taco-91': 'Batata', 'taco-410': 'Frango grelhado',
+  'taco-377': 'Patinho', 'taco-408': 'Frango cozido', 'taco-226': 'Mamão papaia', 'taco-164': 'Abacaxi', 'taco-236': 'Melão', 'taco-214': 'Laranja',
+  'taco-231': 'Manga', 'taco-222': 'Maçã', 'taco-182': 'Banana prata', 'taco-53': 'Pão francês', 'taco-52': 'Pão de forma integral', 'taco-7': 'Aveia',
+  'taco-461': 'Queijo minas', 'taco-449': 'Iogurte natural', 'taco-260': 'Azeite', 'taco-588': 'Castanha-de-caju', 'taco-163': 'Abacate',
+}
+
 /** Trocas equivalentes em gramas (mesmo grupo). */
 export function SwapSheet({ open, onClose, foods, food, grams, onPick }: { open: boolean; onClose: () => void; foods: Map<string, FoodLike>; food?: FoodLike; grams: number; onPick: (f: FoodLike, grams: number) => void }) {
   const [q, setQ] = useState('')
@@ -115,9 +132,31 @@ export function SwapSheet({ open, onClose, foods, food, grams, onPick }: { open:
     if (q) return searchFoods(pool, q, 60)
     return pool.sort((a, b) => Number(!!b.user_id) - Number(!!a.user_id) || a.name.length - b.name.length).slice(0, 60)
   }, [food, foods, q])
+  const quick = useMemo(() => {
+    if (!food) return []
+    const fam = SWAP_FAMILIES.find((f) => f.includes(food.id))
+    return (fam ?? []).filter((id) => id !== food.id).map((id) => foods.get(id)).filter((f): f is FoodLike => !!f && f.per100g.kcal > 0)
+  }, [food, foods])
   if (!food) return null
   return (
     <BottomSheet open={open} onClose={onClose} title={`Trocar ${grams} g de ${food.name}`}>
+      {!q && quick.length > 0 && (
+        <>
+          <div className="label mb-2">Trocas rápidas · mesmas calorias do grupo</div>
+          <div className="mb-4 grid grid-cols-2 gap-2">
+            {quick.map((f) => {
+              const g = equivalentGrams(food, grams, f)
+              return (
+                <button key={f.id} onClick={() => { onPick(f, g); onClose() }} className="rounded-btn border border-lime/30 bg-lime/[0.06] px-3 py-2.5 text-left active:scale-[.98]">
+                  <span className="block truncate text-sm font-semibold">{SHORT[f.id] ?? f.name.split(',')[0]}</span>
+                  <span className="num text-xs text-lime">{g} g</span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="label mb-1">Outras opções</div>
+        </>
+      )}
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filtrar (ex.: batata, mandioca)" className="mb-3 h-12 w-full rounded-btn border border-border bg-surface2 px-4 text-base outline-none focus:border-lime" />
       <div className="flex flex-col divide-y divide-border">
         {options.map((f) => {

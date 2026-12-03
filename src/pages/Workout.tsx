@@ -17,6 +17,8 @@ import { fmtKg, plannedSets, platesPerSide, targetForToday, warmupSets, workingK
 import { headline } from '../domain/records'
 import { haptic } from '../lib/haptics'
 import { beep, unlockAudio } from '../lib/sound'
+import { useWakeLock } from '../lib/wakeLock'
+import { cancelNotify, notifyAt } from '../lib/notify'
 import { todayReadiness } from '../lib/readiness'
 import { ExerciseAnim, ExerciseThumb } from '../ui/ExerciseMedia'
 
@@ -101,8 +103,17 @@ export default function Workout() {
   }, [initKey, ex, target, done, lastWorking, activeRow, item])
   useEffect(() => setExtra(0), [exId])
 
+  // tela acesa durante o treino
+  useWakeLock(session?.status === 'active')
+
   // descanso
   const restEndsAt = session?.restEndsAt
+  // aviso do fim do descanso com o app em segundo plano (no app aberto, o bipe já avisa)
+  useEffect(() => {
+    if (!restEndsAt || restEndsAt <= Date.now()) { cancelNotify('rest'); return }
+    notifyAt(restEndsAt, 'Descanso acabou 💪', `Bora para a próxima série: ${ex?.name ?? 'treino'}`, 'rest', `#/treino/${id}`)
+    return () => cancelNotify('rest')
+  }, [restEndsAt, ex?.name, id])
   const now = useNow(250)
   const beeped = useRef<number | undefined>(undefined)
   useEffect(() => {
@@ -116,6 +127,17 @@ export default function Workout() {
 
   // folhas
   const [sheet, setSheet] = useState<null | 'list' | 'swap' | 'how' | 'warmup' | 'plates' | 'calibrate' | 'note' | 'rest' | { set: SetLog }>(null)
+  // troca de exercício: filtro por equipamento e última carga de cada opção
+  const [swapEquip, setSwapEquip] = useState<string | null>(null)
+  useEffect(() => setSwapEquip(null), [exId])
+  const swapLast = useLiveQuery(async () => {
+    if (sheet !== 'swap') return new Map<string, number>()
+    const rows = (await db.sets.orderBy('completedAt').reverse().limit(4000).toArray()).filter((r) => !r.deleted_at && r.type !== 'warmup' && (r.kg ?? 0) > 0)
+    const m = new Map<string, number>()
+    for (const r of rows) if (!m.has(r.exerciseId)) m.set(r.exerciseId, r.kg!)
+    return m
+  }, [sheet])
+
   const [record, setRecord] = useState<RecordShow | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -194,10 +216,14 @@ export default function Workout() {
   const isTime = ex.kind === 'time'
   const isCardio = ex.kind === 'cardio'
   const spark = hist.sessions.slice(-6).map((s) => workingKg(s) ?? 0).filter(Boolean)
-  const sameSwap = exercises
-    .filter((e) => e.pattern === ex.pattern && e.id !== ex.id && !e.deleted_at && (!e.user_id || e.user_id === ex.user_id || e.user_id === session?.user_id) && e.category !== 'stretching')
-    .sort((a, b) => Number(a.id.startsWith('fx-')) - Number(b.id.startsWith('fx-')) || Number(a.primaryMuscle !== ex.primaryMuscle) - Number(b.primaryMuscle !== ex.primaryMuscle) || a.name.localeCompare(b.name, 'pt'))
-    .slice(0, 25)
+  // trocas: mesmo padrão de movimento primeiro; depois, mesmo músculo principal (aparelho ocupado)
+  const swapOk = (e: Exercise) => e.id !== ex.id && !e.deleted_at && (!e.user_id || e.user_id === ex.user_id || e.user_id === session?.user_id) && e.category !== 'stretching' && e.kind === ex.kind
+  const swapSort = (a: Exercise, b: Exercise) => Number(a.id.startsWith('fx-')) - Number(b.id.startsWith('fx-')) || Number(a.primaryMuscle !== ex.primaryMuscle) - Number(b.primaryMuscle !== ex.primaryMuscle) || a.name.localeCompare(b.name, 'pt')
+  const samePattern = exercises.filter((e) => swapOk(e) && e.pattern === ex.pattern).sort(swapSort)
+  const sameMuscle = exercises.filter((e) => swapOk(e) && e.pattern !== ex.pattern && e.primaryMuscle === ex.primaryMuscle).sort(swapSort)
+  const swapPool = [...samePattern.slice(0, 25), ...sameMuscle.slice(0, 25)]
+  const sameSwap = swapPool.filter((e) => !swapEquip || e.equipment === swapEquip)
+  const swapEquips = [...new Set(swapPool.map((e) => e.equipment))]
 
   return (
     <div className="pt-safe mx-auto max-w-md pb-40">
@@ -416,7 +442,13 @@ export default function Workout() {
       </BottomSheet>
 
       <BottomSheet open={sheet === 'swap'} onClose={() => setSheet(null)} title="Trocar por um equivalente">
-        <p className="mb-3 text-sm text-muted">Mesmo padrão de movimento. O histórico de cada exercício fica separado.</p>
+        <p className="mb-3 text-sm text-muted">Aparelho ocupado? Primeiro os de mesmo movimento, depois os do mesmo músculo. Cada exercício guarda o próprio histórico e progressão.</p>
+        {swapEquips.length > 1 && (
+          <div className="no-scrollbar -mx-1 mb-3 flex gap-2 overflow-x-auto px-1">
+            <Chip active={!swapEquip} onClick={() => setSwapEquip(null)}>Todos</Chip>
+            {swapEquips.map((q) => <Chip key={q} active={swapEquip === q} onClick={() => setSwapEquip(q)}>{(equipLabel[q] ?? q).replace(/^./, (c) => c.toUpperCase())}</Chip>)}
+          </div>
+        )}
         <div className="flex flex-col gap-2">
           {sameSwap.length === 0 && <p className="text-sm text-muted">Nenhum equivalente na biblioteca.</p>}
           {sameSwap.map((e) => (
@@ -432,7 +464,7 @@ export default function Workout() {
               <ExerciseThumb ex={e} size={40} />
               <span className="min-w-0">
                 <span className="block text-sm font-semibold">{e.name}</span>
-                <span className="text-xs text-muted">{muscleLabel[e.primaryMuscle]} · {equipLabel[e.equipment]}</span>
+                <span className="text-xs text-muted">{muscleLabel[e.primaryMuscle]} · {equipLabel[e.equipment]}{e.pattern !== ex.pattern ? ' · mesmo músculo' : ''}{swapLast?.get(e.id) ? ` · última: ${fmtKg(swapLast.get(e.id)!)} kg` : ''}</span>
               </span>
             </button>
           ))}

@@ -7,6 +7,7 @@ import { AchMedal, RankCrest, rankName } from '../ui/RankCrest'
 import { TIER_LABEL } from '../ui/crests'
 import { useSession } from '../store/session'
 import { currentRank } from '../lib/rank'
+import { ShareWeek } from '../ui/ShareWeek'
 import { ACH_LEVELS, TIER_MIN, TIER_ORDER, XP, type AchievementState } from '../domain/rank'
 
 const n = (x: number) => Math.round(x).toLocaleString('pt-BR')
@@ -84,6 +85,8 @@ export default function Rank() {
           </ul>
         </Card>
       )}
+
+      <ShareWeek className="mt-5" />
 
       {/* missões */}
       <Label className="mb-2 mt-5">Missões da semana</Label>

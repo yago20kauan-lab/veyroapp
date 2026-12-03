@@ -15,6 +15,8 @@ import Workout from './pages/Workout'
 import Summary from './pages/Summary'
 import Onboarding from './pages/Onboarding'
 import Recuperacao from './pages/Recuperacao'
+import Lembretes from './pages/Lembretes'
+import { scheduleTodayReminders } from './lib/reminders'
 import PlanEditor, { RoutineEditor } from './pages/PlanEditor'
 import Metas from './pages/diet/Metas'
 import PlanoAlimentar from './pages/diet/PlanoAlimentar'
@@ -112,6 +114,7 @@ function Screens() {
           <Route path="/progresso" element={<Progresso />} />
           <Route path="/perfil" element={<Perfil />} />
           <Route path="/recuperacao" element={<Recuperacao />} />
+          <Route path="/lembretes" element={<Lembretes />} />
           <Route path="/plano" element={<PlanEditor />} />
           <Route path="/comparar" element={<Comparar />} />
           <Route path="/ia" element={<IA />} />
@@ -180,6 +183,25 @@ export default function App() {
   useEffect(() => {
     if (user) void closeStaleSessions().catch(() => {})
   }, [user])
+  // lembretes do dia: agenda ao abrir e sempre que o app volta para a frente
+  useEffect(() => {
+    if (!user) return
+    void scheduleTodayReminders()
+    const on = () => { if (document.visibilityState === 'visible') void scheduleTodayReminders() }
+    document.addEventListener('visibilitychange', on)
+    return () => document.removeEventListener('visibilitychange', on)
+  }, [user])
+  // toque numa notificação com o app já aberto: vai para a tela certa
+  useEffect(() => {
+    const sw = navigator.serviceWorker
+    if (!sw) return
+    const on = (e: MessageEvent) => {
+      const url = (e.data as { type?: string; url?: string } | null)?.url
+      if ((e.data as { type?: string })?.type === 'veyro-open' && url?.startsWith('#')) window.location.hash = url.slice(1)
+    }
+    sw.addEventListener('message', on)
+    return () => sw.removeEventListener('message', on)
+  }, [])
 
   if (!ready) {
     return (

@@ -12,12 +12,13 @@ import { Card, Chip, EmptyState, Label, PrimaryButton, SectionTitle } from '../u
 import { BottomSheet, useToast } from '../ui/overlays'
 import { useSession } from '../store/session'
 import { isPlateau, mondayOf, weeklyStreak } from '../domain/achievements'
-import { effectiveSetsByMuscle } from '../domain/volume'
+import { effectiveSetsByMuscle, volumeRange, volumeTips } from '../domain/volume'
 import { e1rm, REP_BUCKETS } from '../domain/records'
 import { fmtKg } from '../domain/progression'
 import { localDate } from '../domain/plan'
 import { checkAchievements, evaluate, GOAL_TYPES, goalSeries, sessionE1rmSeries } from '../lib/goals'
 import { getProfile } from '../lib/plan'
+import { ShareWeek } from '../ui/ShareWeek'
 import { exerciseMap } from '../lib/progress'
 
 const muscleLabel: Record<string, string> = { peito: 'Peito', costas: 'Costas', ombros: 'Ombros', biceps: 'Bíceps', triceps: 'Tríceps', quadriceps: 'Quadríceps', posterior: 'Posterior', gluteos: 'Glúteos', panturrilha: 'Panturrilha', abdomen: 'Abdômen', antebraco: 'Antebraço', trapezio: 'Trapézio' }
@@ -77,6 +78,8 @@ export default function Progresso() {
         <Card className="!p-3"><Label>Treinos</Label><div className="num mt-1 text-2xl font-bold">{sessions?.length ?? 0}</div></Card>
       </div>
 
+      <ShareWeek className="mb-4" />
+
       {profile?.settings.aiEnabled !== false && (
         <button onClick={() => nav('/ia')} className="mb-4 flex w-full items-center justify-between rounded-card border border-border bg-surface px-4 py-3.5 text-left">
           <span><span className="block text-sm font-semibold">✦ Inteligência VEYRO</span><span className="text-xs text-muted">Montar e adaptar treinos, análise da semana, perguntas</span></span>
@@ -104,7 +107,7 @@ export default function Progresso() {
         <div className="mt-2 flex justify-between text-[10px] text-muted"><span>12 semanas atrás</span><span>hoje</span></div>
       </Card>
 
-      <SectionTitle kicker="Esta semana" title="Séries por músculo" />
+      <SectionTitle kicker="Esta semana" title="Séries por músculo" right={<button className="text-sm text-lime" onClick={() => nav('/recuperacao')}>Mapa ›</button>} />
       <Card className="mb-6">
         <div className="flex flex-col gap-1.5">
           {volume.map((v) => {
@@ -113,15 +116,16 @@ export default function Progresso() {
               <div key={v.k} className="flex items-center gap-2">
                 <span className="w-[78px] shrink-0 text-right text-[11px] text-muted">{v.label}</span>
                 <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-surface2">
-                  <div className="absolute inset-y-0 bg-lime/10" style={{ left: `${(10 / max) * 100}%`, width: `${(10 / max) * 100}%` }} />
-                  <div className={`absolute inset-y-0 left-0 rounded-full ${v.v > 20 ? 'bg-gold' : 'bg-lime'}`} style={{ width: `${(v.v / max) * 100}%` }} />
+                  {(() => { const r = volumeRange(v.k as never); return <div className="absolute inset-y-0 bg-lime/10" style={{ left: `${(r.min / max) * 100}%`, width: `${((r.max - r.min) / max) * 100}%` }} /> })()}
+                  <div className={`absolute inset-y-0 left-0 rounded-full ${v.v > volumeRange(v.k as never).max ? 'bg-danger' : v.v >= volumeRange(v.k as never).min ? 'bg-lime' : 'bg-gold'}`} style={{ width: `${(v.v / max) * 100}%` }} />
                 </div>
                 <span className="num w-7 text-[11px]">{v.v ? String(v.v).replace('.', ',') : ''}</span>
               </div>
             )
           })}
         </div>
-        <p className="text-[11px] text-muted">Faixa clara = 10–20 séries por semana (referência). Secundários contam meia série.</p>
+        {volumeTips(new Map(volume.map((v) => [v.k as never, v.v])), volume.some((v) => v.v > 0)).map((t) => <p key={t} className="mt-2 text-xs text-gold">{t}</p>)}
+        <p className="mt-2 text-[11px] text-muted">Faixa clara = referência por semana (10–20 séries; 6–16 em antebraço, trapézio e abdômen). Amarelo = abaixo, verde = na faixa, vermelho = passou. Secundários contam meia série.</p>
       </Card>
 
       <SectionTitle kicker="Exercícios" title="Evolução por exercício" />

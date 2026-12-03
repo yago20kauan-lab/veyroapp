@@ -164,6 +164,8 @@ export type Food = {
   swapGroup?: 'carb' | 'protein' | 'fruit' | 'fat' | 'veg' | 'dairy' | 'bread'
   section: 'hortifruti' | 'acougue' | 'mercearia' | 'laticinios' | 'padaria' | 'suplementos' | 'congelados'
   source: 'taco' | 'custom' | 'off' | 'seed'
+  /** código de barras (EAN), para alimentos lidos da embalagem */
+  barcode?: string
   category?: string
   /** id do mesmo alimento cru (para a lista de compras) */
   rawId?: string

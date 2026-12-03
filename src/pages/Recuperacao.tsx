@@ -4,15 +4,20 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Muscle, type Phase, type ReadinessLog } from '../db/schema'
 import { mine, save } from '../db/repo'
 import { Header } from '../ui/Header'
-import { Card, EmptyState, Label, PrimaryButton, SectionTitle } from '../ui/primitives'
+import { Card, Chip, EmptyState, Label, PrimaryButton, SectionTitle } from '../ui/primitives'
 import { ReadinessRing } from '../ui/charts'
 import { ReadinessSheet } from '../ui/ReadinessSheet'
 import { useToast } from '../ui/overlays'
 import { todayReadiness } from '../lib/readiness'
 import { muscleFatigue, readinessAdvice, readinessScore, shouldDeload } from '../domain/readiness'
+import { effectiveSetsByMuscle, volumeRange, volumeStatus, volumeTips } from '../domain/volume'
+import { mondayOf } from '../domain/achievements'
+import { MuscleMap } from '../ui/MuscleMap'
 import { localDate } from '../domain/plan'
 import { useSession } from '../store/session'
 
+const VOL_COLOR = { zero: '#262B33', low: '#8a6a1f', ok: '#C6FF3D', high: '#FF5A5F' }
+const fmtN = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',')
 const MUSCLES: { id: Muscle; label: string }[] = [
   { id: 'peito', label: 'Peito' }, { id: 'costas', label: 'Costas' }, { id: 'ombros', label: 'Ombros' }, { id: 'trapezio', label: 'Trapézio' },
   { id: 'biceps', label: 'Bíceps' }, { id: 'triceps', label: 'Tríceps' }, { id: 'antebraco', label: 'Antebraço' }, { id: 'abdomen', label: 'Abdômen' },
@@ -31,6 +36,12 @@ export default function Recuperacao() {
     const sets = mine(await db.sets.where('completedAt').above(since).toArray())
     const exs = new Map((await db.exercises.toArray()).map((e) => [e.id, e]))
     return muscleFatigue(sets, exs)
+  }, [uid])
+  const [mode, setMode] = useState<'fadiga' | 'volume'>('fadiga')
+  const volume = useLiveQuery(async () => {
+    const sets = mine(await db.sets.where('completedAt').aboveOrEqual(mondayOf(new Date().toISOString())).toArray())
+    const exs = new Map((await db.exercises.toArray()).map((e) => [e.id, e]))
+    return effectiveSetsByMuscle(sets, exs)
   }, [uid])
   const deload = useLiveQuery(async () => {
     const phases = mine(await db.phases.toArray()) as Phase[]
@@ -81,7 +92,32 @@ export default function Recuperacao() {
         <EmptyState title="Sem check-in hoje" text="Sono, dor muscular e energia: 3 toques, e o VEYRO ajusta seu treino." action={<PrimaryButton onClick={() => setOpen(true)}>Fazer check-in</PrimaryButton>} />
       )}
 
-      <SectionTitle kicker="Últimos 7 dias" title="Fadiga por músculo" />
+      <SectionTitle kicker={mode === 'fadiga' ? 'Últimos 7 dias' : 'Esta semana'} title="Mapa muscular" />
+      <Card className="mb-4">
+        <div className="mb-3 flex gap-2"><Chip active={mode === 'fadiga'} onClick={() => setMode('fadiga')}>Recuperação</Chip><Chip active={mode === 'volume'} onClick={() => setMode('volume')}>Volume da semana</Chip></div>
+        {mode === 'fadiga' ? (
+          <MuscleMap
+            values={fatigue ?? new Map()}
+            color={(f) => color(f)}
+            detail={(_, f) => (f >= 0.66 ? 'muito treinado, ainda recuperando' : f >= 0.33 ? 'recuperando' : f > 0.05 ? 'quase recuperado' : 'descansado, pronto para treinar')}
+          />
+        ) : (
+          <MuscleMap
+            values={volume ?? new Map()}
+            color={(v, m) => VOL_COLOR[volumeStatus(m, v)]}
+            detail={(m, v) => { const r = volumeRange(m); const st = volumeStatus(m, v); return `${fmtN(v)} séries (meta ${r.min}–${r.max})${st === 'high' ? ' · passou do ponto' : st === 'ok' ? ' · na faixa' : ''}` }}
+          />
+        )}
+        <div className="mt-3 flex flex-wrap justify-center gap-x-3 gap-y-1 text-[11px] text-muted">
+          {(mode === 'fadiga'
+            ? [['#C6FF3D', 'Leve'], ['#FFB21A', 'Recuperando'], ['#FF5A5F', 'Muito treinado'], ['#262B33', 'Descansado']]
+            : [['#8a6a1f', 'Abaixo'], ['#C6FF3D', 'Na faixa'], ['#FF5A5F', 'Passou'], ['#262B33', 'Não treinado']]
+          ).map(([c, l]) => <span key={l} className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full" style={{ background: c }} />{l}</span>)}
+        </div>
+        {mode === 'volume' && volume && volumeTips(volume, [...volume.values()].some((v) => v > 0)).map((t) => <p key={t} className="mt-2 text-xs text-gold">{t}</p>)}
+        {mode === 'fadiga' && <p className="mt-3 text-xs text-muted">A fadiga cai pela metade a cada 2 dias. Vermelho = treinado pesado nas últimas 48 h.</p>}
+      </Card>
+
       <Card className="mb-4">
         <div className="grid grid-cols-3 gap-2">
           {MUSCLES.map((m) => {
@@ -96,7 +132,6 @@ export default function Recuperacao() {
             )
           })}
         </div>
-        <p className="mt-3 text-xs text-muted">Vermelho = muito treinado nas últimas 48 h. Recupera pela metade a cada 2 dias.</p>
       </Card>
 
       {deload && (deload.active ? (
