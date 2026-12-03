@@ -11,7 +11,35 @@ import { finishSession, lastFinishedOfRoutine, sessionSets } from '../lib/workou
 import { totalVolume } from '../domain/volume'
 import { fmtKg } from '../domain/progression'
 import { IconTrophy } from '../ui/icons'
-import { checkAchievements } from '../lib/goals'
+import { computeRank, sessionXp } from '../domain/rank'
+import { rankInput } from '../lib/rank'
+
+/** XP deste treino (antes de concluir, já mostra quanto vai ganhar). */
+function SessionXpCard({ sessionId }: { sessionId: string }) {
+  const data = useLiveQuery(async () => {
+    const s = await db.sessions.get(sessionId)
+    if (!s) return null
+    const inp = await rankInput()
+    if (s.status !== 'finished') {
+      const ss = (await sessionSets(sessionId)).filter((x) => x.type !== 'warmup' && (x.reps ?? 0) > 0)
+      const d = new Date(s.startedAt)
+      inp.sessions.push({ id: s.id, date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, hour: d.getHours(), workSets: ss.length, volumeKg: ss.reduce((a, x) => a + (x.kg ?? 0) * (x.reps ?? 0), 0), prs: ss.filter((x) => x.isPR).length })
+    }
+    return sessionXp(computeRank(inp), sessionId)
+  }, [sessionId])
+  if (!data || !data.lines.length) return null
+  return (
+    <Card className="mt-3 border-lime/40">
+      <div className="flex items-baseline justify-between">
+        <Label className="text-lime">XP do treino</Label>
+        <span className="num font-display text-2xl font-extrabold text-lime">{data.total > 0 ? '+' : ''}{data.total.toLocaleString('pt-BR')}</span>
+      </div>
+      <ul className="mt-2 space-y-1 text-sm">
+        {data.lines.map((l, k) => <li key={k} className="flex justify-between gap-2"><span className="text-muted">{l.label}</span><span className="num">{l.xp > 0 ? '+' : ''}{l.xp}</span></li>)}
+      </ul>
+    </Card>
+  )
+}
 
 const feelings = [
   { v: 1, e: '😫', t: 'Pesado' },
@@ -71,8 +99,6 @@ export default function Summary() {
       }
       const r = await finishSession(session, { feeling, note: note.trim() || undefined, cardio: cardioType ? { type: cardioType, minutes } : undefined })
       if (r.volPR) toast(`Recorde de volume do treino: ${r.volPR.label}`)
-      const novas = await checkAchievements()
-      if (novas.length) setTimeout(() => toast(`🏅 Medalha: ${novas.map((a) => a.title).join(', ')}`), 1200)
       nav('/')
     } finally {
       setBusy(false)
@@ -109,6 +135,8 @@ export default function Summary() {
           </ul>
         </Card>
       )}
+
+      <SessionXpCard sessionId={id} />
 
       {!finished && (
         <>

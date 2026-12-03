@@ -1,5 +1,8 @@
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { RankCrest, rankName } from '../ui/RankCrest'
+import { TIER_LABEL } from '../ui/crests'
+import { currentRank } from '../lib/rank'
 import { db, type DayNote, type Goal, type Session, type WeeklyCheckin } from '../db/schema'
 import { mine } from '../db/repo'
 import { Header } from '../ui/Header'
@@ -90,6 +93,7 @@ export default function Hoje() {
       <ReadinessSheet open={checkin} onClose={() => setCheckin(false)} />
 
       <CheckinBanner />
+      <RankMini className="mb-4" />
       <Card className="mb-4">
         <Label className="mb-2 text-lime">Treino de hoje</Label>
         {active ? (
@@ -192,6 +196,34 @@ function DietCard() {
         {(data?.meals.length ? data.meals : [false, false, false, false]).map((ok, i) => <span key={i} className={`h-3 w-3 rounded-full border ${ok ? 'border-lime bg-lime' : 'border-border bg-surface2'}`} />)}
       </div>
       <div className="num mt-2 text-xs text-muted">{Math.round(data?.total.kcal ?? 0)}{data?.t.kcal ? `/${data.t.kcal}` : ''} kcal · {Math.round(data?.total.p ?? 0)} g P</div>
+    </Card>
+  )
+}
+
+/** Cartão do rank: brasão, divisão, barra de XP e aviso de queda. */
+export function RankMini({ className = '' }: { className?: string }) {
+  const nav = useNavigate()
+  const uid = useSession((s) => s.user?.id)
+  const r = useLiveQuery(() => currentRank(), [uid])
+  if (!r) return null
+  const { pos } = r
+  return (
+    <Card className={className} onClick={() => nav('/rank')}>
+      <div className="flex items-center gap-3">
+        <RankCrest tier={pos.tier} division={pos.division || undefined} stars={pos.tier === 'mestre' ? pos.stars : undefined} size={64} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-display text-lg font-bold">{rankName(pos.tier, pos.division, pos.stars)}</span>
+            <span className="num shrink-0 text-xs text-muted">{r.xp.toLocaleString('pt-BR')} XP</span>
+          </div>
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface2"><div className="h-full rounded-full bg-lime" style={{ width: `${Math.round(pos.progress * 100)}%` }} /></div>
+          <div className="mt-1.5 text-[11px] text-muted">
+            {r.pending ? <span className="text-lime">Prova de promoção para {TIER_LABEL[r.pending.to]} liberada ›</span>
+              : r.riskToday > 0 ? <span className="text-danger">Treine hoje ou perde {r.riskToday} XP</span>
+              : `${r.missions.filter((m) => m.done).length}/3 missões · 🔥 ${r.streakWeeks} sem.${r.multiplier > 1 ? ` · XP ×${r.multiplier.toFixed(1).replace('.', ',')}` : ''}`}
+          </div>
+        </div>
+      </div>
     </Card>
   )
 }

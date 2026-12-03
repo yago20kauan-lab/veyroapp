@@ -4,13 +4,14 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { AnimatePresence, motion } from 'framer-motion'
 import confetti from 'canvas-confetti'
+import { RankMini } from './Hoje'
 import { db, type Goal, type PersonalRecord, type Session, type SetLog } from '../db/schema'
 import { mine, remove, save } from '../db/repo'
 import { Header } from '../ui/Header'
 import { Card, Chip, EmptyState, Label, PrimaryButton, SectionTitle } from '../ui/primitives'
 import { BottomSheet, useToast } from '../ui/overlays'
 import { useSession } from '../store/session'
-import { ACHIEVEMENTS, isPlateau, mondayOf, weeklyStreak } from '../domain/achievements'
+import { isPlateau, mondayOf, weeklyStreak } from '../domain/achievements'
 import { effectiveSetsByMuscle } from '../domain/volume'
 import { e1rm, REP_BUCKETS } from '../domain/records'
 import { fmtKg } from '../domain/progression'
@@ -66,7 +67,6 @@ export default function Progresso() {
       return { date: k, s: byDay.get(k), future: k > localDate() }
     }))
   }, [sessions])
-  const unlocked = (profile?.settings.achievements ?? {}) as Record<string, string>
 
   return (
     <>
@@ -150,18 +150,8 @@ export default function Progresso() {
         </>
       )}
 
-      <SectionTitle kicker="Conquistas" title="Medalhas" />
-      <div className="mb-6 grid grid-cols-3 gap-2">
-        {ACHIEVEMENTS.map((a) => {
-          const on = !!unlocked[a.code]
-          return (
-            <div key={a.code} className={`rounded-btn border p-3 text-center ${on ? 'border-lime/50 bg-lime/[0.06]' : 'border-border opacity-40'}`}>
-              <div className="text-2xl">{on ? '🏅' : '🔒'}</div>
-              <div className="mt-1 text-xs font-semibold">{a.title}</div>
-            </div>
-          )
-        })}
-      </div>
+      <SectionTitle kicker="Conquistas" title="Rank e conquistas" />
+      <RankMini className="mb-6" />
 
       <GoalSheet open={goalOpen} onClose={() => setGoalOpen(false)} />
       <AnimatePresence>
