@@ -11,6 +11,7 @@ import { seedPrograms } from '../db/seed-programs'
 import { activateProgram, todayPlan } from '../lib/plan'
 import { activeSession, startSession } from '../lib/workout'
 import { localDate, nextMonday, routineForDay } from '../domain/plan'
+import { blockLabel, PLACE_LABEL } from '../domain/programLabels'
 import { useSession } from '../store/session'
 
 const order = new Map(seedPrograms.map((p, i) => [p.id, i]))
@@ -33,6 +34,7 @@ export default function Treinar() {
   const [fLevel, setFLevel] = useState<Program['level'] | null>(null)
   const [fDays, setFDays] = useState<number | null>(null)
   const [fAud, setFAud] = useState<'masculino' | 'feminino' | null>(null)
+  const [fPlace, setFPlace] = useState<NonNullable<Program['place']> | null>(null)
   const [activating, setActivating] = useState<Program | null>(null)
   const toast = useToast((s) => s.show)
   const exName = new Map(exercises?.map((e) => [e.id, e.name]))
@@ -91,6 +93,9 @@ export default function Treinar() {
 
       <SectionTitle kicker="Programas prontos" title={active ? 'Trocar de programa' : 'Escolha um ponto de partida'} />
       <div className="no-scrollbar -mx-4 mb-2 flex gap-2 overflow-x-auto px-4">
+        {(['academia', 'casa', 'condominio'] as const).map((pl) => <Chip key={pl} active={fPlace === pl} onClick={() => setFPlace(fPlace === pl ? null : pl)}>{PLACE_LABEL[pl]}</Chip>)}
+      </div>
+      <div className="no-scrollbar -mx-4 mb-2 flex gap-2 overflow-x-auto px-4">
         {(['iniciante', 'intermediario', 'avancado'] as const).map((l) => <Chip key={l} active={fLevel === l} onClick={() => setFLevel(fLevel === l ? null : l)}>{levelLabel[l]}</Chip>)}
         <Chip active={fAud === 'feminino'} onClick={() => setFAud(fAud === 'feminino' ? null : 'feminino')}>Feminino</Chip>
         <Chip active={fAud === 'masculino'} onClick={() => setFAud(fAud === 'masculino' ? null : 'masculino')}>Masculino</Chip>
@@ -102,7 +107,7 @@ export default function Treinar() {
         <div className="py-16"><VeyroLoader label="Carregando" /></div>
       ) : (
         <div className="flex flex-col gap-3">
-          {programs.filter((p) => (!fLevel || p.level === fLevel) && (!fDays || p.daysPerWeek === fDays) && (!fAud || p.audience === fAud || p.audience === 'todos' || !p.audience)).map((p) => (
+          {programs.filter((p) => (!fPlace || (p.place ?? 'academia') === fPlace) && (!fLevel || p.level === fLevel) && (!fDays || p.daysPerWeek === fDays) && (!fAud || p.audience === fAud || p.audience === 'todos' || !p.audience)).map((p) => (
             <Card key={p.id} onClick={() => setOpen(p)} className={active?.programId === p.id ? 'border-lime/50' : ''}>
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -112,7 +117,9 @@ export default function Treinar() {
                 <div className="num shrink-0 rounded-full bg-surface2 px-3 py-1 text-xs font-semibold">{p.daysPerWeek}x/sem</div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                <span className="label">{levelLabel[p.level]}</span>
+                <span className="label">{PLACE_LABEL[p.place ?? 'academia']}</span>
+                <span className="label">· {levelLabel[p.level]}</span>
+                {p.minutes && <span className="label">· ~{p.minutes} min</span>}
                 {p.split && <span className="label">· {p.split}</span>}
                 {p.audience && p.audience !== 'todos' && <span className="label">· {p.audience}</span>}
                 {p.phases && <span className="label text-lime">· com fase de retorno</span>}
@@ -139,9 +146,15 @@ export default function Treinar() {
         {open && (
           <>
             <p className="mb-3 text-sm text-muted">{open.description}</p>
+            {open.equipment && (
+              <div className="mb-3 rounded-btn border border-lime/25 bg-lime/[0.05] px-3 py-2 text-sm">
+                <span className="label mb-0.5 block text-lime">Você vai precisar</span>
+                {open.equipment}
+              </div>
+            )}
             {open.tips?.length ? (
               <details className="mb-4 rounded-btn border border-border bg-surface2 px-3 py-2 text-sm">
-                <summary className="cursor-pointer font-semibold">Como fazer as séries</summary>
+                <summary className="cursor-pointer font-semibold">{open.place && open.place !== 'academia' ? 'Como fazer e progredir' : 'Como fazer as séries'}</summary>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">{open.tips.map((t) => <li key={t}>{t}</li>)}</ul>
               </details>
             ) : null}
@@ -161,7 +174,10 @@ export default function Treinar() {
                   {r.note && <p className="mb-2 text-xs text-muted">{r.note}</p>}
                   <ul className="space-y-1 text-sm text-muted">
                     {r.items.map((it, j) => (
-                      <li key={j}>
+                      <li key={j} className={it.supersetGroup ? 'border-l-2 border-lime/40 pl-2' : ''}>
+                        {it.supersetGroup && r.items[j - 1]?.supersetGroup !== it.supersetGroup && (
+                          <div className="label mb-0.5 text-lime">{blockLabel(r.items, it.supersetGroup)}</div>
+                        )}
                         <div className="flex justify-between gap-2">
                           <span className="text-text">{exName.get(it.exerciseId) ?? it.exerciseId}</span>
                           <span className="num shrink-0">{setsLabel(it)}</span>

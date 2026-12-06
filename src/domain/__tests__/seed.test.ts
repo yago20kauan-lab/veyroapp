@@ -34,6 +34,31 @@ describe('seed', () => {
       }
     }
   })
+  it('casa e condomínio: 3 níveis cada, tempo/cardio no formato certo e circuitos contínuos', () => {
+    const byId = new Map([...seedExercises, ...(lib as { id: string; kind?: string }[])].map((e) => [e.id, e as { kind?: string }]))
+    for (const place of ['casa', 'condominio'] as const) {
+      const ps = seedPrograms.filter((p) => p.place === place)
+      expect(ps.map((p) => p.level).sort()).toEqual(['avancado', 'iniciante', 'intermediario'])
+      for (const p of ps) {
+        expect(p.equipment && p.minutes).toBeTruthy()
+        for (const r of p.routines) {
+          for (const i of r.items) {
+            const k = seedExercises.find((e) => e.id === i.exerciseId)?.kind ?? byId.get(i.exerciseId)?.kind
+            if (k === 'time') expect(i.seconds, `${p.id} ${i.exerciseId}`).toBeGreaterThan(0)
+            if (k === 'cardio') expect(i.minutes, `${p.id} ${i.exerciseId}`).toBeGreaterThan(0)
+            if (i.seconds || i.minutes) expect(['time', 'cardio']).toContain(k)
+          }
+          const groups = r.items.map((i) => i.supersetGroup ?? '')
+          for (const g of new Set(groups.filter(Boolean))) {
+            const idx = groups.flatMap((x, j) => (x === g ? [j] : []))
+            expect(idx.at(-1)! - idx[0] + 1, `${p.id} ${r.name} bloco ${g}`).toBe(idx.length)
+            const sets = new Set(idx.map((j) => r.items[j].sets))
+            expect(sets.size, `${p.id} ${r.name} bloco ${g}: mesmas séries`).toBe(1)
+          }
+        }
+      }
+    }
+  })
   it('todo alimento do modelo de dieta existe', () => {
     for (const m of templateDefinicao2300.meals) for (const i of m.items) expect(foods.has(i.foodId!), i.foodId).toBe(true)
   })

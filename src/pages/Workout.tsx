@@ -20,6 +20,7 @@ import { beep, unlockAudio } from '../lib/sound'
 import { useWakeLock } from '../lib/wakeLock'
 import { cancelNotify, notifyAt } from '../lib/notify'
 import { todayReadiness } from '../lib/readiness'
+import { blockLabel } from '../domain/programLabels'
 import { ExerciseAnim, ExerciseThumb } from '../ui/ExerciseMedia'
 
 const RPE_NONE = 5.5
@@ -94,7 +95,7 @@ export default function Workout() {
     lastInit.current = initKey
     const prevHere = done.at(-1)
     const ant = lastWorking[activeRow] ?? lastWorking.at(-1)
-    setKg(prevHere?.kg ?? target.kg ?? ant?.kg ?? (ex.equipment === 'barbell' ? 20 : 10))
+    setKg(prevHere?.kg ?? target.kg ?? ant?.kg ?? (ex.kind === 'bodyweight_plus' ? 0 : ex.equipment === 'barbell' ? 20 : 10))
     setReps(ant?.reps && ant.reps >= target.repMin ? Math.min(ant.reps + (target.kind === 'more-reps' ? 1 : 0), target.repMax) : target.repMin)
     setRpe(RPE_NONE)
     const it = item
@@ -263,7 +264,7 @@ export default function Workout() {
             <Card className="mb-3">
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
-                  <div className="label mb-1">Exercício {idx + 1} de {items.length}{item.supersetGroup ? ` · superset ${item.supersetGroup}` : ''}</div>
+                  <div className="label mb-1">Exercício {idx + 1} de {items.length}{item.supersetGroup ? ` · ${blockLabel(items, item.supersetGroup).split(' · ')[0].toLowerCase()}` : ''}</div>
                   <div className="text-lg font-semibold leading-tight">{ex.name}</div>
                   <div className="text-xs text-muted">{muscleLabel[ex.primaryMuscle]} · {equipLabel[ex.equipment]}</div>
                 </div>
@@ -275,13 +276,13 @@ export default function Workout() {
 
               {note && <div className="mb-3 rounded-btn bg-surface2 px-3 py-2 text-xs text-muted">📌 {note}</div>}
 
-              {(item.warmup || item.feeder || item.technique || item.alt || item.pyramid || item.amrap) && (
+              {(item.warmup || item.feeder || item.technique || item.alt || item.pyramid || item.amrap || item.rir) && (
                 <div className="mb-3 rounded-btn border border-lime/25 bg-lime/[0.05] px-3 py-2.5 text-sm">
                   <div className="label mb-1 text-lime">Método do treino</div>
                   <ul className="space-y-0.5">
                     {item.warmup && <li><span className="text-muted">Aquecimento:</span> {item.warmup} <span className="text-muted">(~30% da carga, longe da falha)</span></li>}
                     {item.feeder && <li><span className="text-muted">Ajuste:</span> {item.feeder} <span className="text-muted">(sem falhar)</span></li>}
-                    <li><span className="text-muted">Trabalho:</span> {item.amrap ? `${item.sets}× o máximo de repetições` : item.pyramid ? item.pyramid.map((r, i) => `${i + 1}ª ${r[0]}–${r[1]}`).join(' · ') : `${item.sets}× ${item.repMin}–${item.repMax} até a falha`}</li>
+                    <li><span className="text-muted">Trabalho:</span> {item.amrap ? `${item.sets}× o máximo de repetições` : item.pyramid ? item.pyramid.map((r, i) => `${i + 1}ª ${r[0]}–${r[1]}`).join(' · ') : `${item.sets}× ${item.repMin}–${item.repMax} ${item.rir ? `parando com ${item.rir} repetições sobrando` : 'até a falha'}`}</li>
                     {item.pyramid && done.length < item.pyramid.length && <li className="text-lime">Agora: {done.length + 1}ª série, {item.pyramid[done.length][0]}–{item.pyramid[done.length][1]} reps</li>}
                     {item.technique && <li>{item.technique}</li>}
                     {item.alt && <li className="text-muted">Alternativa: {item.alt}</li>}
@@ -303,7 +304,7 @@ export default function Workout() {
                   ) : (
                     <div className="mt-1 font-display text-2xl font-bold">{target.kind === 'calibrate' ? 'Calibrar' : 'Livre'}</div>
                   )}
-                  <div className="mt-1 text-sm text-muted">{planned} séries · {restSec >= 60 ? `${Math.round(restSec / 6) / 10}min`.replace('.', ',') : `${restSec}s`} desc.{target.rpeMax ? ` · PSE máx. ${fmtKg(target.rpeMax)}` : ''}</div>
+                  <div className="mt-1 text-sm text-muted">{planned} séries · {item.supersetGroup && items.findIndex((it, i) => i > idx && it.supersetGroup === item.supersetGroup) !== -1 ? 'sem descanso: emende o próximo' : `${restSec >= 60 ? `${Math.round(restSec / 6) / 10}min`.replace('.', ',') : `${restSec}s`} ${item.supersetGroup ? 'entre voltas' : 'desc.'}`}{target.rpeMax ? ` · PSE máx. ${fmtKg(target.rpeMax)}` : ''}</div>
                   <div className={`mt-1 text-sm ${target.kind === 'up' ? 'text-lime' : target.kind === 'deload' || target.kind === 'gap' ? 'text-gold' : 'text-muted'}`}>{target.reason}</div>
                   {target.kind === 'calibrate' && (
                     <PrimaryButton variant="ghost" className="mt-3 !min-h-[44px] text-sm" onClick={() => setSheet('calibrate')}>Informar carga antiga</PrimaryButton>
@@ -432,7 +433,7 @@ export default function Workout() {
               <button key={i} onClick={() => { goTo(i); setSheet(null) }} className={`flex items-center justify-between rounded-btn border px-4 py-3 text-left ${i === idx ? 'border-lime' : 'border-border'} bg-surface2`}>
                 <span>
                   <span className="block text-sm font-semibold">{e?.name}</span>
-                  <span className="text-xs text-muted">{plannedSets(it, session.phase)} séries{it.supersetGroup ? ` · superset ${it.supersetGroup}` : ''}{session.swaps?.[i] ? ' · trocado' : ''}</span>
+                  <span className="text-xs text-muted">{plannedSets(it, session.phase)} séries{it.supersetGroup ? ` · ${blockLabel(items, it.supersetGroup).split(' · ')[0].toLowerCase()}` : ''}{session.swaps?.[i] ? ' · trocado' : ''}</span>
                 </span>
                 <span className={`num text-sm font-semibold ${c >= plannedSets(it, session.phase) ? 'text-lime' : 'text-muted'}`}>{c}/{plannedSets(it, session.phase)}</span>
               </button>

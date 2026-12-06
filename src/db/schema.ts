@@ -85,6 +85,8 @@ export type RoutineItem = {
   pyramid?: [number, number][]
   /** máximo de repetições possíveis */
   amrap?: boolean
+  /** repetições de reserva (ex.: "2–3"): para perto da falha, sem chegar nela */
+  rir?: string
 }
 export type Routine = SyncFields & {
   id: string
@@ -228,6 +230,12 @@ export type Program = {
   forWho: string
   audience?: 'todos' | 'masculino' | 'feminino'
   split?: string
+  /** onde o treino é feito (sem valor = academia) */
+  place?: 'academia' | 'casa' | 'condominio'
+  /** o que é preciso ter */
+  equipment?: string
+  /** duração aproximada da sessão */
+  minutes?: number
   tips?: string[]
   phases?: Omit<Phase, keyof SyncFields | 'id' | 'startDate'>[]
   routines: { name: string; weekday?: number; items: RoutineItem[]; fromWeek?: number; note?: string }[]

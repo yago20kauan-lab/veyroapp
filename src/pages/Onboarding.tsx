@@ -13,6 +13,7 @@ import { seedPrograms } from '../db/seed-programs'
 import { applySuggestion, buildSuggestion, type Suggestion } from '../lib/dietTemplates'
 import { DISCLAIMER, type DietStyle } from '../domain/dietSuggest'
 import { MealsSheet, StyleCards } from './diet/DietaSugerida'
+import { PLACE_LABEL } from '../domain/programLabels'
 import { useSession } from '../store/session'
 
 type Equip = 'academia' | 'halteres' | 'casa'
@@ -202,6 +203,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                       <span className="num text-xs text-muted">{p.daysPerWeek}x/sem</span>
                     </div>
                     <div className="mt-1 text-sm text-muted">{p.forWho}</div>
+                    {p.place && p.place !== 'academia' && <div className="label mt-1">{PLACE_LABEL[p.place]}</div>}
                     {p.id === suggested && <div className="label mt-2 text-lime">Sugerido para você</div>}
                   </button>
                 ))}

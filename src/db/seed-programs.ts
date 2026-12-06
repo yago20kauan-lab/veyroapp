@@ -4,17 +4,25 @@ import type { Phase, Program, RoutineItem } from './schema'
  * Programas prontos montados por treinador (transcritos das planilhas enviadas pelo Yago).
  *
  * Cada exercício é uma linha:  id | trabalho | descanso(s) | opções…
- *   trabalho: "2x6-10", "3x15-20", "3xmax" (máximo de repetições) ou "p:15-20,10-15,8-12" (uma faixa por série)
+ *   trabalho: "2x6-10", "3x15-20", "3xmax" (máximo de repetições), "p:15-20,10-15,8-12" (uma faixa por série),
+ *             "3x30s" (isometria/tempo) ou "1x15min" (cardio)
  *   opções:   "aq 1-2x10-15" aquecimento · "aj 1-2x4-6" ou "aj 1x4-6+1-2x2-4" séries de ajuste
  *             "rp2" 2 rest-pause · "drop" / "drop2" · "parc" parciais após a falha · "pico2" pico de contração
  *             "alt: …" alternativa de equipamento · "obs: …" observação livre
+ *             "c A" bloco/circuito A: exercícios seguidos sem descanso; o descanso do último é o intervalo entre voltas
  */
 const fmtRange = (s: string) => s.replace(/(\d)-(\d)/g, '$1–$2').replace(/x/g, '×').replace(/\+/g, ' + ')
 
 function parseItem(line: string): RoutineItem {
   const [id, work, rest, ...opts] = line.split('|').map((s) => s.trim())
   const it: RoutineItem = { exerciseId: id, sets: 3, repMin: 10, repMax: 12, restSec: Number(rest) || 90 }
-  if (work.startsWith('p:')) {
+  const timed = /^(\d+)x(\d+)(s|min)$/.exec(work)
+  if (timed) {
+    it.sets = Number(timed[1])
+    it.repMin = it.repMax = 1
+    if (timed[3] === 's') it.seconds = Number(timed[2])
+    else it.minutes = Number(timed[2])
+  } else if (work.startsWith('p:')) {
     const pyr = work.slice(2).split(',').map((r) => r.split('-').map(Number) as [number, number])
     it.pyramid = pyr
     it.sets = pyr.length
@@ -38,6 +46,7 @@ function parseItem(line: string): RoutineItem {
     if (o.startsWith('aq ')) it.warmup = fmtRange(o.slice(3))
     else if (o.startsWith('aj ')) it.feeder = fmtRange(o.slice(3))
     else if (o.startsWith('alt:')) it.alt = o.slice(4).trim()
+    else if (/^c [A-Z]$/.test(o)) it.supersetGroup = o.slice(2)
     else if (o.startsWith('obs:')) tech.push(o.slice(4).trim())
     else if (o === 'rp2') tech.push('2 rest-pause de 10 s na última série')
     else if (o === 'drop') tech.push('1 drop set na última série')
@@ -50,10 +59,10 @@ function parseItem(line: string): RoutineItem {
   return it
 }
 
-type R = { name: string; days: number[]; note?: string; items: string }
+type R = { name: string; days: number[]; note?: string; items: string; rir?: string }
 function routines(list: R[]): Program['routines'] {
   return list.flatMap((r) => {
-    const items = r.items.trim().split('\n').map((l) => l.trim()).filter(Boolean).map(parseItem)
+    const items = r.items.trim().split('\n').map((l) => l.trim()).filter(Boolean).map(parseItem).map((i) => (r.rir && !i.amrap && !i.seconds && !i.minutes ? { ...i, rir: r.rir } : i))
     return r.days.map((weekday) => ({ name: r.name, weekday, note: r.note, items: items.map((i) => ({ ...i })) }))
   })
 }
@@ -729,6 +738,260 @@ const upperLower4x: Program = {
   ]),
 }
 
+
+/* ------------------------------------------------------------------ FUNCIONAL EM CASA */
+
+const AQ_CASA = 'Aquecimento (5 min): 1 min de polichinelo leve, 10 círculos de ombro e de quadril, 10 agachamentos lentos e 5 flexões inclinadas. Blocos com a mesma letra são circuito: um exercício atrás do outro, descanso só no fim da volta.'
+const CALMA = 'No fim: 3 a 5 min de alongamento leve das partes trabalhadas.'
+const CASA_SEGURANCA = 'Segurança: cadeira e mesa encostadas na parede, chão sem tapete solto, tênis ou pé descalço (nunca de meia). Dor articular aguda, tontura ou falta de ar fora do normal: pare.'
+
+const casaIniciante: Program = {
+  id: 'casa-funcional-iniciante', name: 'Funcional em casa · Iniciante', level: 'iniciante', daysPerWeek: 3, audience: 'todos', split: 'Corpo inteiro em circuito',
+  place: 'casa', minutes: 30, equipment: 'Colchonete ou toalha e uma cadeira firme (ou sofá).',
+  description: 'Treino de corpo inteiro só com o peso do corpo, em circuitos curtos. Trabalha os padrões básicos do dia a dia (agachar, empurrar, levantar do chão, subir degrau, estabilizar o tronco) para ganhar força, resistência e coordenação com segurança.',
+  forWho: 'Quem está começando ou voltando a treinar e quer fazer em casa',
+  tips: [
+    'Semanas 1 e 2: faça 2 voltas de cada bloco. A partir da 3ª semana, 3 voltas.',
+    'Intensidade: termine cada série sentindo que ainda conseguiria mais 2 ou 3 repetições (esforço 7 de 10). Ainda não é para ir à falha.',
+    'Progressão: quando fizer o máximo da faixa em todas as voltas com boa técnica, deixe mais difícil (apoio mais baixo na flexão, 3 s na descida do agachamento, pausa de 2 s em cima na ponte).',
+    'Depois de 6 a 8 semanas sem faltar, siga para “Funcional em casa · Intermediário”.',
+    CASA_SEGURANCA,
+  ],
+  routines: routines([
+    { name: 'A · Corpo inteiro', days: [SEG, SEX], rir: '2–3', note: `${AQ_CASA} ${CALMA}`, items: `
+      fx-bodyweight-squat | 3x12-15 | 15 | c A | obs: desça até encostar na cadeira e suba sem sentar
+      fx-incline-push-up | 3x8-12 | 15 | c A | obs: mãos na mesa ou no sofá; quanto mais baixo o apoio, mais difícil
+      fx-butt-lift-bridge | 3x12-15 | 75 | c A | obs: segure 2 s em cima apertando o glúteo
+      afundo-reverso-livre | 3x8-10 | 15 | c B | obs: cada perna; mão na parede se precisar de equilíbrio
+      fx-hyperextensions-with-no-hyperextension-bench | 3x10-12 | 15 | c B | obs: “super-homem”: tire peito e braços do chão sem jogar a cabeça para trás
+      prancha | 3x20s | 75 | c B | obs: joelhos no chão se a lombar incomodar
+      polichinelo | 3x30s | 30 | obs: sem impacto: abra uma perna de cada vez` },
+    { name: 'B · Corpo inteiro', days: [QUA], rir: '2–3', note: `${AQ_CASA} ${CALMA}`, items: `
+      agachamento-sumo-livre | 3x12-15 | 15 | c A
+      flexao-joelhos | 3x8-12 | 15 | c A
+      yt-solo | 3x8-10 | 75 | c A
+      fx-step-up-with-knee-raise | 3x8-10 | 15 | c B | obs: cada perna; degrau ou cadeira baixa e firme
+      perdigueiro | 3x8 | 15 | c B | obs: cada lado, 2 s estendido
+      fx-dead-bug | 3x8 | 75 | c B | obs: cada lado, lombar colada no chão
+      polichinelo | 3x30s | 30` },
+  ]),
+}
+
+const casaIntermediario: Program = {
+  id: 'casa-funcional-intermediario', name: 'Funcional em casa · Intermediário', level: 'intermediario', daysPerWeek: 4, audience: 'todos', split: 'Inferiores / Superiores + condicionamento',
+  place: 'casa', minutes: 40, equipment: 'Colchonete, cadeira firme, uma mochila com 5 a 10 kg (livros ou garrafas d’água) e, se tiver, uma mesa bem firme.',
+  description: 'Mais volume, exercícios unilaterais e carga extra com a mochila. Dois treinos (inferiores e superiores), cada um 2x por semana, com blocos em bi-set e um finalizador de condicionamento no treino B.',
+  forWho: 'Quem já treina em casa há uns 2 meses ou já fez o iniciante',
+  tips: [
+    'Intensidade: esforço 8 de 10 (1 a 2 repetições sobrando). Na última volta pode chegar perto da falha.',
+    'Progressão, nesta ordem: mais repetições até o topo da faixa → mais 1 a 2 kg na mochila → descida mais lenta (3 s).',
+    'Na flexão: passou de 15 repetições em todas as séries? Faça com os pés numa cadeira baixa.',
+    'Finalizador (treino B): ritmo forte, mas sem perder a técnica. Se a execução piorar, pare a série.',
+    'Depois de 8 a 12 semanas, siga para “Funcional em casa · Avançado”.',
+    CASA_SEGURANCA,
+  ],
+  routines: routines([
+    { name: 'A · Inferiores e core', days: [SEG, QUI], rir: '1–2', note: `${AQ_CASA} ${CALMA}`, items: `
+      agachamento-bulgaro-livre | 3x10-12 | 15 | c A | obs: cada perna; 3 s na descida; segure a mochila no peito quando ficar fácil
+      stiff-unilateral-livre | 3x10-12 | 90 | c A | obs: cada perna; segure a mochila do lado da perna que sobe
+      fx-single-leg-glute-bridge | 3x10-12 | 15 | c B | obs: cada perna; ombros no chão ou apoiados no sofá
+      afundo-lateral-livre | 3x8-10 | 15 | c B | obs: cada lado
+      panturrilha-unilateral-degrau | 3x12-15 | 75 | c B | obs: cada perna, 1 s de pausa embaixo
+      cadeirinha | 3x40s | 15 | c C
+      canoa | 3x20s | 60 | c C` },
+    { name: 'B · Superiores e condicionamento', days: [TER, SEX], rir: '1–2', note: `${AQ_CASA} ${CALMA}`, items: `
+      flexao | 4x8-15 | 15 | c A | obs: corpo em prancha, peito quase no chão
+      remada-mochila | 4x10-12 | 90 | c A
+      flexao-pike | 3x6-10 | 15 | c B
+      fx-inverted-row | 3x6-10 | 15 | c B | obs: debaixo de uma mesa bem firme, corpo reto | alt: sem mesa firme, remada unilateral com a mochila
+      fx-bench-dips | 3x8-12 | 90 | c B | obs: cadeira encostada na parede
+      prancha-toque-ombro | 3x16-20 | 15 | c C | obs: finalizador
+      burpee | 3x8-10 | 15 | c C
+      fx-mountain-climbers | 3x20-30 | 60 | c C | obs: conte cada perna` },
+  ]),
+}
+
+const casaAvancado: Program = {
+  id: 'casa-funcional-avancado', name: 'Funcional em casa · Avançado', level: 'avancado', daysPerWeek: 5, audience: 'todos', split: 'Inferiores / Superiores / Potência',
+  place: 'casa', minutes: 45, equipment: 'Colchonete, cadeira ou banco firme, mochila com 10 a 20 kg e uma mesa firme (ou barra de porta).',
+  description: 'Força unilateral com carga, pausas e tempo controlado para compensar a falta de pesos, mais um dia de potência e condicionamento com pliometria e intervalado. Cada grupo muscular é treinado 2x por semana.',
+  forWho: 'Quem já domina o intermediário e quer desafio sem academia',
+  tips: [
+    'Força (treinos A e B): esforço 8–9 de 10. Tempo 3-1-1 (3 s descendo, 1 s de pausa, sobe firme): é o que deixa o peso do corpo pesado.',
+    'Potência (treino C): velocidade máxima em cada repetição e aterrissagem macia. Cansou e perdeu a técnica? Descanse mais, não force.',
+    'Progressão: mais carga na mochila → mais repetições → menos descanso entre voltas (até 60 s).',
+    'A cada 6 a 8 semanas, faça uma semana mais leve (metade das séries) para recuperar.',
+    'Saltos exigem joelhos e tornozelos sem dor. Se doer, troque por agachamento com pausa.',
+    CASA_SEGURANCA,
+  ],
+  routines: routines([
+    { name: 'A · Inferiores (força unilateral)', days: [SEG, SEX], rir: '0–1', note: `${AQ_CASA} ${CALMA}`, items: `
+      agachamento-bulgaro-livre | 4x8-12 | 120 | obs: com a mochila; 3 s descendo e 1 s de pausa embaixo
+      stiff-unilateral-livre | 4x8-12 | 90 | obs: mochila na mão; 3 s descendo
+      fx-single-leg-glute-bridge | 3x12-15 | 15 | c A | obs: ombros no sofá e mochila no quadril (hip thrust unilateral)
+      afundo-lateral-livre | 3x10-12 | 15 | c A | obs: cada lado
+      cadeirinha | 3x60s | 90 | c A
+      fx-freehand-jump-squat | 4x8 | 15 | c B | obs: aterrisse macio, joelhos alinhados com os pés
+      panturrilha-unilateral-degrau | 4x15-20 | 60 | c B | obs: com a mochila` },
+    { name: 'B · Superiores (força)', days: [TER, SAB], rir: '0–1', note: `${AQ_CASA} ${CALMA}`, items: `
+      fx-decline-push-up | 4x8-15 | 90 | obs: pés na cadeira; 3 s descendo
+      remada-mochila | 4x8-12 | 90 | obs: mochila pesada; 1 s de pausa em cima
+      flexao-pike | 4x6-10 | 15 | c A | obs: pés na cadeira para progredir
+      fx-inverted-row | 4x8-12 | 90 | c A | obs: mesa bem firme | alt: ou barra de porta / remada unilateral com a mochila
+      fx-push-ups-close-triceps-position | 3x8-15 | 15 | c B
+      yt-solo | 3x10-12 | 15 | c B
+      fx-bench-dips | 3x10-15 | 75 | c B | obs: pés em outra cadeira para dificultar` },
+    { name: 'C · Potência e condicionamento', days: [QUA], rir: '0–1', note: `${AQ_CASA} Bloco A e bloco B em 4 voltas cada, 90 s entre as voltas. Esforço alto (8–9 de 10). ${CALMA}`, items: `
+      fx-split-jump | 4x10-12 | 15 | c A | obs: total, alternando as pernas
+      fx-plyo-push-up | 4x6-8 | 15 | c A | alt: ou flexão explosiva com as mãos na cadeira
+      burpee | 4x10 | 90 | c A
+      polichinelo | 4x40s | 15 | c B
+      fx-mountain-climbers | 4x30 | 15 | c B | obs: conte cada perna
+      fx-knee-tuck-jump | 4x8 | 15 | c B
+      canoa | 4x30s | 90 | c B
+      fx-side-bridge | 3x30s | 45 | obs: cada lado` },
+  ]),
+}
+
+/* ------------------------------------------------------------------ ACADEMIA DE CONDOMÍNIO */
+
+const AQ_COND = 'Aquecimento: 5 min de esteira ou bike leve e 1 série leve do primeiro exercício.'
+const COND_EQUIP = 'Halteres (o ideal é de 2 a 20 kg), banco e colchonete. Se tiver: polia (puxada e remada), cadeira extensora/flexora e esteira ou bike. Cada aparelho tem uma alternativa com halter.'
+const COND_HALTER = 'Halteres leves demais para você? Use descida em 3–4 s, pausa de 1–2 s na parte difícil e repetições até perto da falha: o músculo não sabe o peso, sabe o esforço.'
+
+const condIniciante: Program = {
+  id: 'condominio-iniciante', name: 'Academia do condomínio · Iniciante', level: 'iniciante', daysPerWeek: 3, audience: 'todos', split: 'Corpo inteiro',
+  place: 'condominio', minutes: 45, equipment: COND_EQUIP,
+  description: 'Corpo inteiro 3x por semana com halteres e o básico de uma academia de prédio. Foco em aprender os movimentos, ganhar força e criar o hábito, com cardio leve no fim.',
+  forWho: 'Quem está começando e tem uma academia simples no condomínio',
+  tips: [
+    'Intervalo de 60–75 s entre séries. Termine cada série com 2 a 3 repetições sobrando (esforço 7 de 10).',
+    'Escolha um halter que permita completar a faixa toda com boa técnica. Fez o máximo da faixa em todas as séries? Suba o halter na próxima.',
+    'Semanas 1 e 2: pode fazer só 2 séries de cada exercício.',
+    'Depois de 6 a 8 semanas sem faltar, siga para o Intermediário.',
+  ],
+  routines: routines([
+    { name: 'A · Corpo inteiro', days: [SEG, SEX], rir: '2–3', note: AQ_COND, items: `
+      fx-goblet-squat | 3x10-15 | 75 | obs: segure um halter em pé junto ao peito
+      supino-reto-halteres | 3x10-15 | 75 | alt: sem banco, supino no chão com halteres
+      puxada-frente | 3x10-15 | 75 | alt: sem polia, remada unilateral com halter
+      stiff-halteres | 3x10-15 | 75
+      elevacao-lateral | 2x12-15 | 60
+      prancha | 3x30s | 45
+      esteira-inclinada | 1x15min | 60 | obs: ritmo em que dá para conversar; ou bike` },
+    { name: 'B · Corpo inteiro', days: [QUA], rir: '2–3', note: AQ_COND, items: `
+      fx-dumbbell-squat-to-a-bench | 3x10-15 | 75 | obs: encoste no banco e suba sem sentar
+      remada-unilateral | 3x10-12 | 75 | obs: cada lado
+      supino-inclinado-halteres | 3x10-15 | 75
+      elevacao-pelvica | 3x12-15 | 75 | alt: no chão, com o halter apoiado no quadril
+      cadeira-flexora | 3x12-15 | 60 | alt: sem cadeira, ponte de glúteo unilateral
+      rosca-alternada | 2x10-12 | 15 | c A
+      triceps-frances | 2x10-12 | 60 | c A
+      fx-dead-bug | 3x8 | 45 | obs: cada lado
+      bike | 1x15min | 60 | obs: leve; ou esteira` },
+  ]),
+}
+
+const condIntermediario: Program = {
+  id: 'condominio-intermediario', name: 'Academia do condomínio · Intermediário', level: 'intermediario', daysPerWeek: 4, audience: 'todos', split: 'Upper/Lower',
+  place: 'condominio', minutes: 55, equipment: COND_EQUIP,
+  description: 'Superiores e inferiores, cada um 2x por semana. Mais séries, faixa de 8 a 12 e bi-sets para braços e ombros, aproveitando bem o equipamento limitado.',
+  forWho: 'Quem já treina há uns 3 meses e usa a academia do prédio',
+  tips: [
+    'Intervalo de 90 s nos multiarticulares e 60 s nos isolados. Esforço 8 de 10 (1 a 2 repetições sobrando).',
+    'Progressão: complete a faixa nas séries → suba o halter. Halter mais pesado acabou? Use o tempo 3-1-1 e pausas.',
+    COND_HALTER,
+    'Depois de 8 a 12 semanas, siga para o Avançado.',
+  ],
+  routines: routines([
+    { name: 'Superior 1', days: [SEG], rir: '1–2', note: AQ_COND, items: `
+      supino-reto-halteres | 4x8-12 | 90 | aq 1x12-15
+      remada-unilateral | 4x8-12 | 90 | obs: cada lado
+      desenvolvimento-halteres | 3x8-12 | 90 | obs: sentado no banco com encosto
+      puxada-frente | 3x10-12 | 75 | alt: sem polia, remada curvada com halteres
+      elevacao-lateral | 3x12-15 | 15 | c A
+      fx-reverse-flyes | 3x12-15 | 60 | c A
+      rosca-martelo | 3x10-12 | 15 | c B
+      triceps-frances | 3x10-12 | 60 | c B` },
+    { name: 'Inferior 1', days: [TER], rir: '1–2', note: AQ_COND, items: `
+      fx-goblet-squat | 4x8-12 | 120 | aq 1x12-15 | obs: 3 s na descida; use o halter mais pesado
+      stiff-halteres | 4x8-12 | 120
+      agachamento-bulgaro | 3x8-10 | 90 | obs: cada perna
+      cadeira-extensora | 3x12-15 | 60 | alt: sem cadeira, cadeirinha na parede 3×45 s
+      fx-standing-dumbbell-calf-raise | 4x12-15 | 60 | obs: num degrau, 1 s de pausa embaixo
+      prancha | 3x45s | 45` },
+    { name: 'Superior 2', days: [QUI], rir: '1–2', note: AQ_COND, items: `
+      supino-inclinado-halteres | 4x8-12 | 90 | aq 1x12-15
+      remada-baixa | 4x10-12 | 90 | alt: sem polia, remada no banco inclinado com halteres
+      crucifixo-halteres | 3x10-12 | 75
+      fx-dumbbell-incline-row | 3x10-12 | 75 | obs: peito apoiado no banco a 30–45°
+      elevacao-lateral | 3x12-15 | 60
+      rosca-alternada | 3x10-12 | 15 | c A
+      triceps-corda | 3x10-12 | 60 | c A | alt: sem polia, tríceps no banco` },
+    { name: 'Inferior 2', days: [SEX], rir: '1–2', note: AQ_COND, items: `
+      elevacao-pelvica | 4x8-12 | 120 | pico2 | alt: costas no banco e halter no quadril
+      afundo | 3x10-12 | 90 | obs: cada perna
+      cadeira-flexora | 3x10-12 | 75 | alt: sem cadeira, stiff unilateral com halter
+      fx-dumbbell-step-ups | 3x10 | 75 | obs: cada perna; banco na altura do joelho
+      abdominal-infra | 3x12-15 | 45
+      esteira-inclinada | 1x12min | 60 | obs: intervalado: 1 min forte / 1 min leve` },
+  ]),
+}
+
+const condAvancado: Program = {
+  id: 'condominio-avancado', name: 'Academia do condomínio · Avançado', level: 'avancado', daysPerWeek: 5, audience: 'todos', split: 'Força / Volume / Condicionamento',
+  place: 'condominio', minutes: 60, equipment: COND_EQUIP,
+  description: 'Dois dias de força (superiores e inferiores), dois de volume e um de condicionamento. Usa tempo controlado, pausas, rest-pause, drop sets e repetição e meia para gerar estímulo alto mesmo com halteres limitados.',
+  forWho: 'Quem já treina há mais de 1 ano e só tem a academia do prédio',
+  tips: [
+    'Força (A e B): 2 a 3 min de intervalo, última série perto da falha. Volume (D e E): 60–90 s, técnicas só na última série.',
+    COND_HALTER,
+    'Repetição e meia: desce tudo, sobe até a metade, desce de novo e sobe tudo = 1 repetição.',
+    'Drop set: no fim da última série, troque para um halter ~30% mais leve e continue até perto da falha.',
+    'A cada 6 a 8 semanas, faça uma semana mais leve (metade das séries).',
+  ],
+  routines: routines([
+    { name: 'A · Superiores (força)', days: [SEG], note: AQ_COND, items: `
+      supino-reto-halteres | 4x6-10 | 120 | aq 1-2x10-15 | aj 1x4-6 | obs: 3 s descendo e 1 s de pausa embaixo
+      remada-unilateral | 4x6-10 | 120 | aj 1x4-6 | obs: cada lado; 1 s de pausa em cima
+      desenvolvimento-halteres | 3x6-10 | 120 | aj 1x4-6
+      puxada-frente | 3x8-10 | 90 | rp2 | alt: sem polia, remada curvada com halteres
+      fx-reverse-flyes | 3x12-15 | 60 | drop
+      triceps-frances | 3x8-12 | 15 | c A
+      rosca-martelo | 3x8-12 | 75 | c A` },
+    { name: 'B · Inferiores (força)', days: [TER], note: AQ_COND, items: `
+      fx-goblet-squat | 4x8-12 | 150 | aq 1-2x10-15 | obs: 4 s descendo e 2 s de pausa embaixo
+      stiff-halteres | 4x6-10 | 120 | aj 1x4-6 | obs: 3 s descendo
+      agachamento-bulgaro | 3x8-10 | 120 | obs: cada perna; repetição e meia
+      cadeira-flexora | 3x8-12 | 90 | drop | alt: sem cadeira, ponte unilateral com halter no quadril
+      fx-standing-dumbbell-calf-raise | 4x10-15 | 60 | obs: unilateral no degrau com halter, 2 s de pausa embaixo
+      canoa | 3x30s | 45` },
+    { name: 'C · Condicionamento', days: [QUA], note: `${AQ_COND} Circuito com halteres médios: 4 voltas, 90 s entre voltas. Depois, intervalado na esteira ou bike.`, items: `
+      fx-vertical-swing | 4x15 | 15 | c A | obs: o movimento vem do quadril, não dos braços
+      fx-dumbbell-step-ups | 4x10 | 15 | c A | obs: alternando as pernas
+      fx-alternating-renegade-row | 4x10 | 15 | c A | obs: com dois halteres, pés afastados
+      burpee | 4x8 | 15 | c A
+      fx-mountain-climbers | 4x30 | 90 | c A | obs: conte cada perna
+      esteira-inclinada | 1x15min | 60 | obs: HIIT: 30 s forte / 90 s leve; ou bike` },
+    { name: 'D · Superiores (volume)', days: [QUI], note: AQ_COND, items: `
+      supino-inclinado-halteres | 4x10-15 | 90 | rp2
+      remada-baixa | 4x10-12 | 90 | pico2 | alt: sem polia, remada no banco inclinado
+      crucifixo-halteres | 3x12-15 | 15 | c A
+      flexao | 3xmax | 75 | c A | obs: logo após o crucifixo
+      fx-dumbbell-incline-row | 3x10-12 | 75
+      elevacao-lateral | 4x12-20 | 60 | drop
+      rosca-alternada | 3x10-12 | 15 | c B
+      triceps-corda | 3x10-12 | 60 | c B | alt: sem polia, tríceps no banco` },
+    { name: 'E · Inferiores (volume e glúteos)', days: [SEX], note: AQ_COND, items: `
+      elevacao-pelvica | 4x10-15 | 120 | pico2 | alt: costas no banco e halter no quadril
+      afundo | 3x10-12 | 90 | obs: cada perna; andando, se houver espaço
+      fx-plie-dumbbell-squat | 3x12-15 | 90 | obs: pés em dois degraus para mais amplitude
+      cadeira-extensora | 3x12-15 | 60 | drop | alt: sem cadeira, cadeirinha na parede com halter
+      stiff-unilateral-livre | 3x10-12 | 75 | obs: com um halter na mão
+      abdominal-infra | 3x12-15 | 45` },
+  ]),
+}
+
 export const seedPrograms: Program[] = [
   adaptacao, iniciantes2x, iniciantes4x,
   mulheres2x, mulheres4x, mulheresAvancadas3x, upperLowerFeminino,
@@ -736,4 +999,6 @@ export const seedPrograms: Program[] = [
   pplAvancado, abcd('abcd-avancado', 'ABCD 4x · Avançado', 'avancado', 2), upperLower4x,
   abcdeInferiores, abcdeSuperiores, mensPhysique,
   pplDef, abcdef6x, classicPhysique,
+  casaIniciante, casaIntermediario, casaAvancado,
+  condIniciante, condIntermediario, condAvancado,
 ]
