@@ -1,4 +1,4 @@
-import { RETURN_PHASES } from '../db/seed-programs'
+import { absAdditions, RETURN_PHASES } from '../db/seed-programs'
 import { db, type Phase, type Profile, type Program, type Routine } from '../db/schema'
 import { mine, remove, save } from '../db/repo'
 import { currentUserId, useSession } from '../store/session'
@@ -22,6 +22,28 @@ export async function ensureProfile(): Promise<Profile> {
 export async function updateSettings(patch: Partial<Profile['settings']>) {
   const p = await ensureProfile()
   return save('profiles', { ...p, settings: { ...p.settings, ...patch } })
+}
+
+/**
+ * Uma vez por conta: os treinos de programas já ativados ganham o abdominal que foi acrescentado aos programas
+ * (só nas rotinas que ainda não têm nenhum exercício de abdômen; nada é removido nem trocado).
+ */
+export async function addAbsToActivePrograms() {
+  const p = await getProfile()
+  if (!p || (p.settings.absPatch as number | undefined) === 1) return 0
+  const exercises = await db.exercises.toArray()
+  if (!exercises.length) return 0
+  const muscle = new Map(exercises.map((e) => [e.id, e.primaryMuscle]))
+  let n = 0
+  for (const r of mine(await db.routines.toArray()) as Routine[]) {
+    if (!r.programId) continue
+    const add = absAdditions(r.programId, r.name)
+    if (!add.length || r.items.some((i) => muscle.get(i.exerciseId) === 'abdomen')) continue
+    await save('routines', { ...r, items: [...r.items, ...add] })
+    n++
+  }
+  await updateSettings({ absPatch: 1 })
+  return n
 }
 
 /** Ativa um programa pronto: copia rotinas e fases para o usuário (tudo editável depois). */

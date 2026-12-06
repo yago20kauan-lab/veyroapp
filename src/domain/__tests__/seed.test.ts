@@ -59,6 +59,15 @@ describe('seed', () => {
       }
     }
   })
+  it('abdominal: todo programa tem abdominal direto em pelo menos 2 dias da semana, sem repetir no mesmo treino', () => {
+    const muscle = new Map([...(lib as { id: string; primaryMuscle?: string }[]), ...seedExercises].map((e) => [e.id, e.primaryMuscle]))
+    for (const p of seedPrograms) {
+      const days = p.routines.filter((r) => r.items.some((i) => muscle.get(i.exerciseId) === 'abdomen')).length
+      expect(days, p.id).toBeGreaterThanOrEqual(2)
+      const sets = p.routines.reduce((a, r) => a + r.items.filter((i) => muscle.get(i.exerciseId) === 'abdomen').reduce((b, i) => b + i.sets, 0), 0)
+      expect(sets, `${p.id} séries de abdominal na semana`).toBeLessThanOrEqual(24)
+    }
+  })
   it('todo alimento do modelo de dieta existe', () => {
     for (const m of templateDefinicao2300.meals) for (const i of m.items) expect(foods.has(i.foodId!), i.foodId).toBe(true)
   })

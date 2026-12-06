@@ -992,6 +992,37 @@ const condAvancado: Program = {
   ]),
 }
 
+/* ------------------------------------------------------------------ ABDOMINAL
+ * Dose de referência: abdominal direto 2 a 3 dias por semana, 6 a 12 séries na semana, alternando
+ * flexão (supra/infra), anti-extensão (prancha) e anti-rotação. Os programas que tinham 0 ou 1 dia ganham
+ * um exercício no fim dos treinos abaixo (os que já tinham 2 dias ou mais ficam como o treinador montou).
+ */
+const ABS_ADD: Record<string, Record<string, string>> = {
+  'adaptacao-muscular': { 'Corpo inteiro': 'prancha | 3x20s | 45 | obs: joelhos no chão se a lombar incomodar' },
+  'iniciantes-ab-2x': { 'A · Superiores': 'prancha | 3x30s | 45' },
+  'mulheres-ab-2x': { A: 'prancha | 3x30s | 45', B: 'fx-crunches | 3x15-20 | 60' },
+  'mulheres-abc-3x': { 'C · Posteriores e glúteos': 'fx-knee-hip-raise-on-parallel-bars | 3x15-20 | 60' },
+  'ppl-abc-intermediario': { 'B · Peito, ombros e tríceps': 'fx-decline-crunch | 3x15-20 | 60' },
+  'ppl-abc-3x': { 'B · Peito, ombros e tríceps': 'fx-decline-crunch | 3x15-20 | 60' },
+  'upper-lower-4x': { 'Superior 1': 'fx-decline-crunch | 3x15-20 | 60', 'Superior 2': 'fx-knee-hip-raise-on-parallel-bars | 3x15-20 | 60' },
+  'abcde-inferiores': { 'B · Peito, ombros e tríceps': 'fx-decline-crunch | 3x15-20 | 60', 'E · Superiores e panturrilhas': 'fx-knee-hip-raise-on-parallel-bars | 3x15-20 | 60' },
+  'abcde-superiores': { 'B · Costas e bíceps': 'abdominal-polia | 3x12-15 | 60' },
+  'classic-physique-6x': { 'B · Peito e ombros': 'fx-decline-crunch | 3x15-20 | 60', 'E · Peito e ombros': 'fx-knee-hip-raise-on-parallel-bars | 3x15-20 | 60' },
+  'casa-funcional-avancado': { 'A · Inferiores (força unilateral)': 'abdominal-infra | 3x12-15 | 45 | rir 0–1', 'B · Superiores (força)': 'prancha-toque-ombro | 3x20-30 | 45 | rir 0–1' },
+}
+
+/** Abdominal acrescentado a uma rotina de programa (também usado para atualizar planos já ativados). */
+export function absAdditions(programId: string, routineName: string): RoutineItem[] {
+  const line = ABS_ADD[programId]?.[routineName]
+  if (!line) return []
+  const parts = line.split('|').map((x) => x.trim())
+  const rir = parts.find((x) => x.startsWith('rir '))
+  const it = parseItem(parts.filter((x) => !x.startsWith('rir ')).join(' | '))
+  return [rir ? { ...it, rir: rir.slice(4) } : it]
+}
+
+const withAbs = (p: Program): Program => ({ ...p, routines: p.routines.map((r) => ({ ...r, items: [...r.items, ...absAdditions(p.id, r.name)] })) })
+
 export const seedPrograms: Program[] = [
   adaptacao, iniciantes2x, iniciantes4x,
   mulheres2x, mulheres4x, mulheresAvancadas3x, upperLowerFeminino,
@@ -1001,4 +1032,4 @@ export const seedPrograms: Program[] = [
   pplDef, abcdef6x, classicPhysique,
   casaIniciante, casaIntermediario, casaAvancado,
   condIniciante, condIntermediario, condAvancado,
-]
+].map(withAbs)
