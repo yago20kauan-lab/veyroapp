@@ -1,3 +1,4 @@
+import { workSetsForMin3 } from '../domain/prepSets'
 import type { Phase, Program, RoutineItem } from './schema'
 
 /**
@@ -1022,6 +1023,8 @@ export function absAdditions(programId: string, routineName: string): RoutineIte
 }
 
 const withAbs = (p: Program): Program => ({ ...p, routines: p.routines.map((r) => ({ ...r, items: [...r.items, ...absAdditions(p.id, r.name)] })) })
+/** Pelo menos 3 séries por exercício, contando aquecimento e ajuste do método. */
+const withMin3 = (p: Program): Program => ({ ...p, routines: p.routines.map((r) => ({ ...r, items: r.items.map((i) => ({ ...i, sets: workSetsForMin3(i) })) })) })
 
 export const seedPrograms: Program[] = [
   adaptacao, iniciantes2x, iniciantes4x,
@@ -1032,4 +1035,4 @@ export const seedPrograms: Program[] = [
   pplDef, abcdef6x, classicPhysique,
   casaIniciante, casaIntermediario, casaAvancado,
   condIniciante, condIntermediario, condAvancado,
-].map(withAbs)
+].map(withAbs).map(withMin3)

@@ -40,7 +40,7 @@ import { useSession } from './store/session'
 import { clearLocalUserData, startAutoSync, syncNow } from './sync/engine'
 import { closeStaleSessions } from './lib/workout'
 import { db } from './db/schema'
-import { addAbsToActivePrograms } from './lib/plan'
+import { addAbsToActivePrograms, min3SetsInActivePrograms } from './lib/plan'
 import { VeyroLoader } from './ui/brand'
 
 const tabs = [
@@ -183,7 +183,7 @@ export default function App() {
   }, [user, localMode])
   useEffect(() => {
     if (user) void closeStaleSessions().catch(() => {})
-    if (user) void addAbsToActivePrograms().catch(() => {})
+    if (user) void addAbsToActivePrograms().then(() => min3SetsInActivePrograms()).catch(() => {})
   }, [user])
   // lembretes do dia: agenda ao abrir e sempre que o app volta para a frente
   useEffect(() => {

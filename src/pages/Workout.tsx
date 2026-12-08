@@ -21,6 +21,7 @@ import { useWakeLock } from '../lib/wakeLock'
 import { cancelNotify, notifyAt } from '../lib/notify'
 import { todayReadiness } from '../lib/readiness'
 import { blockLabel } from '../domain/programLabels'
+import { prepRows } from '../domain/prepSets'
 import { ExerciseAnim, ExerciseThumb } from '../ui/ExerciseMedia'
 
 const RPE_NONE = 5.5
@@ -78,8 +79,12 @@ export default function Workout() {
   const warmDone = exSets.filter((s) => s.type === 'warmup')
   const [extra, setExtra] = useState(0)
   const planned = target?.sets ?? item?.sets ?? 3
+  // séries de preparação do método (aquecimento e ajuste) aparecem antes das de trabalho
+  const prep = useMemo(() => (item && ex && ex.kind !== 'time' && ex.kind !== 'cardio' ? prepRows(item) : []), [item, ex])
+  const [skipPrep, setSkipPrep] = useState(false)
+  const prepActive = !skipPrep && done.length === 0 && warmDone.length < prep.length ? warmDone.length : -1
   const rows = Math.max(planned + extra, done.length)
-  const activeRow = done.length < planned + extra ? done.length : -1
+  const activeRow = prepActive >= 0 ? -1 : done.length < planned + extra ? done.length : -1
   const lastSess = hist?.sessions.at(-1)
   const lastWorking = lastSess?.sets.filter((s) => s.type !== 'warmup') ?? []
 
@@ -88,21 +93,31 @@ export default function Workout() {
   const [reps, setReps] = useState(10)
   const [rpe, setRpe] = useState(RPE_NONE)
   const [secs, setSecs] = useState(40)
-  const initKey = `${exId}:${activeRow}:${target?.kg ?? 'x'}`
+  const initKey = `${exId}:${activeRow}:${prepActive}:${target?.kg ?? 'x'}`
   const lastInit = useRef('')
   useEffect(() => {
     if (!ex || !target || lastInit.current === initKey) return
     lastInit.current = initKey
     const prevHere = done.at(-1)
     const ant = lastWorking[activeRow] ?? lastWorking.at(-1)
+    if (prepActive >= 0) {
+      const pr = prep[prepActive]
+      const base = target.kg ?? lastWorking[0]?.kg
+      const step = ex.stepKg || 0.5
+      const minKg = ex.equipment === 'barbell' ? Number(profile?.settings.barKg ?? 20) : 0
+      setKg(base ? Math.max(minKg, Math.round((base * pr.pct) / step) * step) : ex.kind === 'bodyweight_plus' ? 0 : ex.equipment === 'barbell' ? 20 : 10)
+      setReps(pr.repMin)
+      setRpe(RPE_NONE)
+      return
+    }
     setKg(prevHere?.kg ?? target.kg ?? ant?.kg ?? (ex.kind === 'bodyweight_plus' ? 0 : ex.equipment === 'barbell' ? 20 : 10))
     setReps(ant?.reps && ant.reps >= target.repMin ? Math.min(ant.reps + (target.kind === 'more-reps' ? 1 : 0), target.repMax) : target.repMin)
     setRpe(RPE_NONE)
     const it = item
     if (ex.kind === 'time') setSecs(it?.seconds ?? 40)
     if (ex.kind === 'cardio') setSecs(it?.minutes ?? 20)
-  }, [initKey, ex, target, done, lastWorking, activeRow, item])
-  useEffect(() => setExtra(0), [exId])
+  }, [initKey, ex, target, done, lastWorking, activeRow, item, prepActive, prep, profile])
+  useEffect(() => { setExtra(0); setSkipPrep(false) }, [exId])
 
   // tela acesa durante o treino
   useWakeLock(session?.status === 'active')
@@ -168,10 +183,19 @@ export default function Workout() {
   }
 
   async function concluir() {
-    if (!session || !ex || busy || activeRow < 0) return
+    if (!session || !ex || busy || (activeRow < 0 && prepActive < 0)) return
     unlockAudio()
     setBusy(true)
     try {
+      if (prepActive >= 0) {
+        // aquecimento/ajuste: não conta como série de trabalho nem recorde; descanso curto
+        await logSet(session, ex, { setIndex: 100 + prepActive, type: 'warmup', kg, reps })
+        haptic('light')
+        const rest = prep[prepActive].kind === 'aquec' ? 45 : Math.min(restSec, 90)
+        const fresh = await db.sessions.get(session.id)
+        await save('sessions', { ...(fresh ?? session), restEndsAt: Date.now() + rest * 1000, restTotal: rest })
+        return
+      }
       const data =
         ex.kind === 'time' ? { seconds: secs, reps: 1 } :
         ex.kind === 'cardio' ? { seconds: secs * 60, reps: 1 } :
@@ -216,6 +240,24 @@ export default function Workout() {
   const kgMax = ex.equipment === 'barbell' ? 300 : ex.equipment === 'dumbbell' ? 80 : 250
   const isTime = ex.kind === 'time'
   const isCardio = ex.kind === 'cardio'
+  const pickers = ex ? (
+                  <div className="px-3 pb-4">
+                    <div className="flex gap-2">
+                      {isTime ? (
+                        <WheelPicker label="segundos" min={5} max={300} step={5} value={secs} onChange={setSecs} accent />
+                      ) : isCardio ? (
+                        <WheelPicker label="minutos" min={1} max={90} step={1} value={secs} onChange={setSecs} accent />
+                      ) : (
+                        <>
+                          <WheelPicker label={ex.kind === 'bodyweight_plus' ? 'lastro kg' : 'kg'} min={0} max={kgMax} step={ex.stepKg || 0.5} value={kg} onChange={setKg} format={fmtKg} />
+                          <WheelPicker label="reps" min={1} max={30} step={1} value={reps} onChange={setReps} />
+                          <WheelPicker label="pse" min={RPE_NONE} max={10} step={0.5} value={rpe} onChange={setRpe} format={(v) => (v === RPE_NONE ? '—' : fmtKg(v))} accent />
+                        </>
+                      )}
+                    </div>
+                  </div>
+  ) : null
+
   const spark = hist.sessions.slice(-6).map((s) => workingKg(s) ?? 0).filter(Boolean)
   // trocas: mesmo padrão de movimento primeiro; depois, mesmo músculo principal (aparelho ocupado)
   const swapOk = (e: Exercise) => e.id !== ex.id && !e.deleted_at && (!e.user_id || e.user_id === ex.user_id || e.user_id === session?.user_id) && e.category !== 'stretching' && e.kind === ex.kind
@@ -304,7 +346,7 @@ export default function Workout() {
                   ) : (
                     <div className="mt-1 font-display text-2xl font-bold">{target.kind === 'calibrate' ? 'Calibrar' : 'Livre'}</div>
                   )}
-                  <div className="mt-1 text-sm text-muted">{planned} séries · {item.supersetGroup && items.findIndex((it, i) => i > idx && it.supersetGroup === item.supersetGroup) !== -1 ? 'sem descanso: emende o próximo' : `${restSec >= 60 ? `${Math.round(restSec / 6) / 10}min`.replace('.', ',') : `${restSec}s`} ${item.supersetGroup ? 'entre voltas' : 'desc.'}`}{target.rpeMax ? ` · PSE máx. ${fmtKg(target.rpeMax)}` : ''}</div>
+                   <div className="mt-1 text-sm text-muted">{prep.length ? `${prep.length} de preparação + ${planned} de trabalho` : `${planned} séries`} · {item.supersetGroup && items.findIndex((it, i) => i > idx && it.supersetGroup === item.supersetGroup) !== -1 ? 'sem descanso: emende o próximo' : `${restSec >= 60 ? `${Math.round(restSec / 6) / 10}min`.replace('.', ',') : `${restSec}s`} ${item.supersetGroup ? 'entre voltas' : 'desc.'}`}{target.rpeMax ? ` · PSE máx. ${fmtKg(target.rpeMax)}` : ''}</div>
                   <div className={`mt-1 text-sm ${target.kind === 'up' ? 'text-lime' : target.kind === 'deload' || target.kind === 'gap' ? 'text-gold' : 'text-muted'}`}>{target.reason}</div>
                   {target.kind === 'calibrate' && (
                     <PrimaryButton variant="ghost" className="mt-3 !min-h-[44px] text-sm" onClick={() => setSheet('calibrate')}>Informar carga antiga</PrimaryButton>
@@ -325,7 +367,7 @@ export default function Workout() {
               )}
 
               <div className="mt-3 flex flex-wrap gap-2">
-                {ex.isCompound && target.kg != null && done.length === 0 && <Chip onClick={() => setSheet('warmup')}>Aquecimento{warmDone.length ? ` (${warmDone.length})` : ''}</Chip>}
+                {ex.isCompound && target.kg != null && done.length === 0 && !prep.length && <Chip onClick={() => setSheet('warmup')}>Aquecimento{warmDone.length ? ` (${warmDone.length})` : ''}</Chip>}
                 {ex.equipment === 'barbell' && <Chip onClick={() => setSheet('plates')}>Anilhas</Chip>}
                 <Chip onClick={() => setSheet('note')}>{note ? 'Editar nota' : 'Nota'}</Chip>
               </div>
@@ -347,11 +389,34 @@ export default function Workout() {
 
         {/* Séries */}
         <Card className="!p-0">
+
           <div className="grid grid-cols-[36px_1fr_1fr] gap-2 border-b border-border px-4 py-2.5">
             <span className="label">Set</span>
             <span className="label">Anterior</span>
             <span className="label text-right">Hoje</span>
           </div>
+          {prep.map((p, i) => {
+            const s = warmDone[i]
+            const isActive = i === prepActive
+            const skipped = !s && (skipPrep || done.length > 0)
+            return (
+              <div key={`p${i}`} className={`border-b border-border ${isActive ? 'bg-lime/[0.04]' : ''} ${skipped ? 'opacity-50' : ''}`}>
+                <button className="grid w-full grid-cols-[36px_1fr_1fr] items-center gap-2 px-4 py-3 text-left" onClick={() => s && setSheet({ set: s })} disabled={!s}>
+                  <span className={`text-xs font-bold uppercase ${isActive ? 'text-lime' : 'text-muted'}`}>{p.kind === 'aquec' ? 'Aq' : 'Aj'}</span>
+                  <span className="text-xs text-muted">{p.kind === 'aquec' ? 'aquecimento' : 'ajuste'} · {p.repMin === p.repMax ? p.repMin : `${p.repMin}–${p.repMax}`} reps{p.kind === 'ajuste' ? ', sem falhar' : ', leve'}</span>
+                  <span className="num flex items-center justify-end gap-2 text-sm font-semibold">
+                    {s ? <>{fmtKg(s.kg ?? 0)}×{s.reps}<IconCheck size={16} className="text-muted" /></> : isActive ? <span className="text-xs text-muted">registrar</span> : <span className="text-muted">{skipped ? 'pulada' : '—'}</span>}
+                  </span>
+                </button>
+                {isActive && (
+                  <>
+                    {pickers}
+                    <button onClick={() => setSkipPrep(true)} className="-mt-2 mb-2 w-full text-center text-xs text-muted underline">Pular preparação</button>
+                  </>
+                )}
+              </div>
+            )
+          })}
           {Array.from({ length: rows }).map((_, i) => {
             const s = done[i]
             const ant = lastWorking[i]
@@ -380,23 +445,7 @@ export default function Workout() {
                     )}
                   </span>
                 </button>
-                {isActive && (
-                  <div className="px-3 pb-4">
-                    <div className="flex gap-2">
-                      {isTime ? (
-                        <WheelPicker label="segundos" min={5} max={300} step={5} value={secs} onChange={setSecs} accent />
-                      ) : isCardio ? (
-                        <WheelPicker label="minutos" min={1} max={90} step={1} value={secs} onChange={setSecs} accent />
-                      ) : (
-                        <>
-                          <WheelPicker label={ex.kind === 'bodyweight_plus' ? 'lastro kg' : 'kg'} min={0} max={kgMax} step={ex.stepKg || 0.5} value={kg} onChange={setKg} format={fmtKg} />
-                          <WheelPicker label="reps" min={1} max={30} step={1} value={reps} onChange={setReps} />
-                          <WheelPicker label="pse" min={RPE_NONE} max={10} step={0.5} value={rpe} onChange={setRpe} format={(v) => (v === RPE_NONE ? '—' : fmtKg(v))} accent />
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
+                {isActive && pickers}
               </div>
             )
           })}
@@ -417,8 +466,8 @@ export default function Workout() {
         <div className="mx-auto flex max-w-md items-center gap-2 px-4 py-3">
           <button onClick={() => setSheet('list')} className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-btn border border-border text-xl" aria-label="Lista de exercícios">☰</button>
           <button onClick={() => setSheet('rest')} className="num h-[52px] shrink-0 rounded-btn border border-border px-3 text-sm" aria-label="Ajustar descanso">⏱ {Math.floor(restSec / 60)}:{String(restSec % 60).padStart(2, '0')}</button>
-          <PrimaryButton full disabled={activeRow < 0 || busy} onClick={concluir}>
-            {activeRow < 0 ? 'Séries concluídas' : '✓ Concluir série'}
+          <PrimaryButton full disabled={(activeRow < 0 && prepActive < 0) || busy} onClick={concluir}>
+            {prepActive >= 0 ? `✓ Concluir ${prep[prepActive].kind === 'aquec' ? 'aquecimento' : 'ajuste'}` : activeRow < 0 ? 'Séries concluídas' : '✓ Concluir série'}
           </PrimaryButton>
         </div>
       </div>

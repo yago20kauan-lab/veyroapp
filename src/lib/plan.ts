@@ -1,4 +1,5 @@
 import { absAdditions, RETURN_PHASES } from '../db/seed-programs'
+import { workSetsForMin3 } from '../domain/prepSets'
 import { db, type Phase, type Profile, type Program, type Routine } from '../db/schema'
 import { mine, remove, save } from '../db/repo'
 import { currentUserId, useSession } from '../store/session'
@@ -43,6 +44,23 @@ export async function addAbsToActivePrograms() {
     n++
   }
   await updateSettings({ absPatch: 1 })
+  return n
+}
+
+/** Uma vez por conta: treinos de programas já ativados passam a ter pelo menos 3 séries por exercício (preparação + trabalho). */
+export async function min3SetsInActivePrograms() {
+  const p = await getProfile()
+  if (!p || (p.settings.min3Patch as number | undefined) === 1) return 0
+  let n = 0
+  for (const r of mine(await db.routines.toArray()) as Routine[]) {
+    if (!r.programId) continue
+    const items = r.items.map((i) => ({ ...i, sets: workSetsForMin3(i) }))
+    if (items.some((i, k) => i.sets !== r.items[k].sets)) {
+      await save('routines', { ...r, items })
+      n++
+    }
+  }
+  await updateSettings({ min3Patch: 1 })
   return n
 }
 

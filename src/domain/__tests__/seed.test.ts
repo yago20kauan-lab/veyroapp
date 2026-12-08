@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { prepRows, workSetsForMin3 } from '../prepSets'
 import { seedExercises } from '../../db/seed-exercises'
 import { seedFoods, templateDefinicao2300 } from '../../db/seed-nutrition'
 import { seedPrograms } from '../../db/seed-programs'
@@ -82,5 +83,20 @@ describe('seed', () => {
   })
   it('kcal derivadas dos macros', () => {
     expect(kcalFromMacros(190, 245, 55)).toBe(2235)
+  })
+})
+
+describe('mínimo de 3 séries', () => {
+  it('lê aquecimento e ajuste', () => {
+    expect(prepRows({ warmup: '1–2×10–15', feeder: '1×4–6 + 1–2×2–4' }).map((p) => `${p.kind}:${p.repMin}-${p.repMax}`)).toEqual(['aquec:10-15', 'ajuste:4-6', 'ajuste:2-4'])
+    expect(workSetsForMin3({ feeder: '1×4–6', sets: 1 })).toBe(2)
+    expect(workSetsForMin3({ sets: 2 })).toBe(3)
+    expect(workSetsForMin3({ sets: 1, minutes: 15 })).toBe(1)
+  })
+  it('todo exercício de todo programa tem pelo menos 3 séries (preparação + trabalho)', () => {
+    for (const p of seedPrograms) for (const r of p.routines) for (const i of r.items) {
+      if (i.minutes) continue
+      expect(prepRows(i).length + i.sets, `${p.id} · ${r.name} · ${i.exerciseId}`).toBeGreaterThanOrEqual(3)
+    }
   })
 })
